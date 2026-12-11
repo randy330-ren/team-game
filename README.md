@@ -4,15 +4,13 @@
 
 ## 線上網址
 
-尚未部署（repo 目前是私人，GitHub Pages 免費方案只支援公開 repo；部署方式待決定：改公開用 GitHub Pages，或用 Firebase Hosting）。
+https://randy330-ren.github.io/team-game/
 
 ## 第一次設定
 
-（若選 GitHub Pages）
-
-1. 把 repo 改成公開。
+1. repo 必須是公開的（GitHub Pages 免費方案的限制）。
 2. **Settings → Pages**：Source 選 **Deploy from a branch**，Branch 選 `main`、資料夾 `/ (root)`，按 Save。
-3. 等 1～2 分鐘，網址會是 `https://randy330-ren.github.io/team-game/`。
+3. 等 1～2 分鐘，到上面的網址打開。
 
 ## 手機測試
 

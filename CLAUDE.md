@@ -43,7 +43,8 @@
 
 - **專案**：團體遊戲（team-game），多人一起玩的手機合作遊戲。第一款是「一起扛的迷宮」：每人用自己的手機、只負責一個方向，所有人的力量加總推動同一顆鋼珠。
 - **技術**：純 HTML + JavaScript，單一檔案 `index.html`（Canvas 繪圖），不需要建置、沒有測試指令。
-- **部署**：尚未決定。repo 目前是私人，GitHub Pages 免費方案不支援；選項是改公開用 GitHub Pages（`main` 根目錄，約 1～2 分鐘上線，沒有 PR 預覽），或用 Firebase Hosting（參考 together repo）。決定後更新本段。
+- **部署**：GitHub Pages，`main` 分支根目錄，合併到 main 約 1～2 分鐘後上線，沒有 PR 預覽網址。repo 是公開的（免費方案才能用 Pages）。
+- **線上網址**：`https://randy330-ren.github.io/team-game/`
 - **陀螺儀限制**：`DeviceOrientationEvent` 只能在 HTTPS 運作；iOS 13 以上要在使用者點按後呼叫 `requestPermission()`。Claude 的 artifact 預覽會封鎖動作感測器，所以手機測試一律用線上網址。
 
 ## 目前的程式結構（`index.html`）
