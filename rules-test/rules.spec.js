@@ -78,16 +78,6 @@ test('已在房內的玩家可改自己名字、可離開', async () => {
   await assertSucceeds(remove(ref(db('b'), `rooms/${R}/players/b`)));
 });
 
-test('人數上限 12', async () => {
-  const players = {};
-  for (let i = 0; i < 12; i++) players['p' + i] = { name: 'n' + i, joinedAt: now() };
-  await seed(room('p0', { players }));
-  await assertFails(set(ref(db('late'), `rooms/${R}/players/late`), { name: '遲到', joinedAt: now() }));
-  delete players.p11;
-  await seed(room('p0', { players }));
-  await assertSucceeds(set(ref(db('late'), `rooms/${R}/players/late`), { name: '遲到', joinedAt: now() }));
-});
-
 test('只有主機能刪房間', async () => {
   await seed(room('a'));
   await assertFails(remove(ref(db('b'), `rooms/${R}`)));

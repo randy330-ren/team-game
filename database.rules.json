@@ -13,7 +13,7 @@
         "createdAt": { ".validate": "newData.isNumber() && newData.val() <= now" },
         "players": {
           "$uid": {
-            ".write": "auth != null && $uid === auth.uid && root.child('rooms').child($room).child('host').exists() && (data.exists() || (root.child('rooms').child($room).child('state').val() === 'lobby' && root.child('rooms').child($room).child('players').numChildren() < 12))",
+            ".write": "auth != null && $uid === auth.uid && root.child('rooms').child($room).child('host').exists() && (data.exists() || (root.child('rooms').child($room).child('state').val() === 'lobby'))",
             ".validate": "newData.hasChildren(['name', 'joinedAt'])",
             "name": { ".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 12" },
             "joinedAt": { ".validate": "newData.isNumber() && newData.val() <= now" },
