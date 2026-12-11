@@ -11,6 +11,32 @@
         "state": { ".validate": "newData.isString() && (newData.val() === 'lobby' || newData.val() === 'playing' || newData.val() === 'ended')" },
         "level": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 99" },
         "createdAt": { ".validate": "newData.isNumber() && newData.val() <= now" },
+        "assign": {
+          "$uid": { ".validate": "newData.isString() && (newData.val() === 'all' || newData.val() === 'x' || newData.val() === 'y' || newData.val() === 'up' || newData.val() === 'down' || newData.val() === 'left' || newData.val() === 'right')" }
+        },
+        "ball": {
+          ".validate": "newData.hasChildren(['x', 'y', 's', 'ph'])",
+          "x": { ".validate": "newData.isNumber() && newData.val() >= -5 && newData.val() <= 40" },
+          "y": { ".validate": "newData.isNumber() && newData.val() >= -5 && newData.val() <= 40" },
+          "s": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 1" },
+          "r": { ".validate": "newData.isNumber() && newData.val() >= -10 && newData.val() <= 10" },
+          "ph": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 4" },
+          "fl": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 99999" },
+          "k": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 1" },
+          "t": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 99999" },
+          "cd": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 5" },
+          "f": { "$i": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 1" } },
+          "$other": { ".validate": false }
+        },
+        "in": {
+          "$uid": {
+            ".write": "auth != null && $uid === auth.uid && root.child('rooms').child($room).child('players').child(auth.uid).exists() && (!newData.exists() || root.child('rooms').child($room).child('state').val() === 'playing')",
+            ".validate": "newData.hasChildren(['x', 'y'])",
+            "x": { ".validate": "newData.isNumber() && newData.val() >= -1 && newData.val() <= 1" },
+            "y": { ".validate": "newData.isNumber() && newData.val() >= -1 && newData.val() <= 1" },
+            "$other": { ".validate": false }
+          }
+        },
         "players": {
           "$uid": {
             ".write": "auth != null && $uid === auth.uid && root.child('rooms').child($room).child('host').exists() && (data.exists() || (root.child('rooms').child($room).child('state').val() === 'lobby'))",

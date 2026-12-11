@@ -41,6 +41,7 @@ button{font:inherit;color:inherit;border:0;cursor:pointer}
 .card p{margin:0 0 14px;color:var(--dim);font-size:15px}
 .btn{display:block;width:100%;min-height:48px;border-radius:12px;background:var(--brass);color:#2a1a0c;font-weight:800;font-size:17px;margin-top:10px}
 .btn.alt{background:#0004;color:var(--ink)}
+.btn[hidden]{display:none}
 .row{display:flex;justify-content:space-between;align-items:center;gap:10px;margin:12px 0 4px;font-size:15px}
 input[type=range]{width:100%;accent-color:var(--brass);height:32px}
 .lv{display:flex;flex-wrap:wrap;gap:8px;margin-top:6px}
@@ -56,6 +57,8 @@ input.code{text-align:center;letter-spacing:.3em;font-weight:800;text-transform:
 .plist{list-style:none;margin:8px 0;padding:0;display:grid;gap:6px}
 .plist li{display:flex;align-items:center;justify-content:space-between;gap:8px;background:#0004;border-radius:10px;padding:8px 12px}
 .plist em{font-style:normal;font-size:12px;color:var(--brass)}
+.cd{position:fixed;inset:0;display:grid;place-items:center;font-size:110px;font-weight:800;color:var(--brass);text-shadow:0 4px 24px #000;pointer-events:none;z-index:4}
+.cd[hidden]{display:none}
 .qr{display:grid;place-items:center;margin:10px 0 4px}
 .qr img{width:200px;height:200px;background:#fff;padding:8px;border-radius:12px;image-rendering:pixelated}
 #mpMsg{min-height:20px;margin:8px 0 0;color:var(--red);font-size:14px}
@@ -110,13 +113,19 @@ input.code{text-align:center;letter-spacing:.3em;font-weight:800;text-transform:
       <button class="btn alt" id="mpShare">分享邀請連結</button>
       <p style="margin:14px 0 0">玩家 <span id="mpCount"></span></p>
       <ul class="plist" id="mpList"></ul>
-      <div id="mpHostBox" hidden><button class="btn" disabled style="opacity:.5">開始遊戲（下一版開放）</button></div>
+      <p class="note" id="mpLvInfo"></p>
+      <div id="mpHostBox" hidden>
+        <div class="lv" id="mpLv"></div>
+        <button class="btn" id="mpStart">開始遊戲</button>
+      </div>
       <p id="mpGuestNote" class="note" hidden>等主機開始遊戲…</p>
       <button class="btn alt" id="mpLeave">離開房間</button>
     </div>
     <p id="mpMsg" role="status"></p>
   </div>
 </div>
+
+<div class="cd" id="cdOv" hidden><span id="cdNum">3</span></div>
 
 <div class="ov" id="winOv" hidden>
   <div class="card">
@@ -138,6 +147,7 @@ input.code{text-align:center;letter-spacing:.3em;font-weight:800;text-transform:
     <div class="row"><span>選關</span></div>
     <div class="lv" id="lvBtns"></div>
     <button class="btn" id="calBtn">以目前角度重新校正水平</button>
+    <button class="btn alt" id="leaveBtn" hidden>離開房間</button>
     <button class="btn alt" id="closeSet">關閉</button>
     <p class="note" id="sensorInfo"></p>
   </div>
@@ -291,6 +301,8 @@ let L,grid,W,H,start,ball,hasKey,falls,t0,elapsed,state='menu',fallAnim=0,lvIdx=
 let fallFrom,fallTo,winAnim=0,winFrom,goal,ringT=0,shake=0,shakeDur=0.4,shakeAmp=6;
 const buzz=p=>{if(cfg.vib&&navigator.vibrate){try{navigator.vibrate(p)}catch(e){}}};
 const doShake=(d,a)=>{shake=d;shakeDur=d;shakeAmp=a};
+const MP={on:false,host:false,dir:'all',apply:null,oth:{x:0,y:0},cd:0,rem:null,seen:-1,synced:false,pubT:0,sent:{x:9,y:9},sentT:0,f:[0,0,0,0],hooks:{}};
+const MP_LBL={all:'全部方向',y:'上＋下',x:'左＋右',up:'上',down:'下',left:'左',right:'右'};
 
 function load(i){
   lvIdx=i;L=LEVELS[i];grid=L.map.map(r=>r.split(''));H=grid.length;W=grid[0].length;
@@ -380,9 +392,12 @@ function collide(){
 }
 let lastBuzz=0;
 function step(dt){
-  const inp=input();
+  if(MP.on&&!MP.host){clientStep(dt);return}
+  const inp=MP.on?mpInput():input();
+  MP.f=[Math.max(0,-inp.y),Math.max(0,inp.y),Math.max(0,-inp.x),Math.max(0,inp.x)];
   fb[0].style.width=Math.max(0,-inp.y)*100+'%';fb[1].style.width=Math.max(0,inp.y)*100+'%';
   fb[2].style.width=Math.max(0,-inp.x)*100+'%';fb[3].style.width=Math.max(0,inp.x)*100+'%';
+  if(MP.on&&MP.cd>0&&state==='play'){MP.cd=Math.max(0,MP.cd-dt);return}
   if(state==='winning'){
     winAnim-=dt;const t=1-Math.max(0,winAnim)/WIN_DUR,e=t*t*(3-2*t);
     ball.x=winFrom.x+(goal.x-winFrom.x)*e;ball.y=winFrom.y+(goal.y-winFrom.y)*e;
@@ -423,6 +438,7 @@ function startWin(){
 }
 function win(){
   state='win';
+  if(MP.on){mpWinUi(elapsed,falls);if(MP.hooks.pub)MP.hooks.pub(mpSnap());if(MP.hooks.ended)MP.hooks.ended();return}
   const best=bestTime(lvIdx,elapsed);
   $('winTitle').textContent=lvIdx===LEVELS.length-1?'全部破關！':'過關！';
   $('winText').textContent=`用時 ${elapsed.toFixed(1)} 秒，掉洞 ${falls} 次。這關最佳：${best.toFixed(1)} 秒。`;
@@ -498,6 +514,8 @@ let last=performance.now();
 function loop(now){
   const dt=Math.min(0.05,(now-last)/1000);last=now;
   step(dt);
+  if(MP.on&&MP.host&&MP.hooks.pub&&state!=='win'){MP.pubT-=dt;if(MP.pubT<=0){MP.pubT=0.05;MP.hooks.pub(mpSnap())}}
+  mpCountdownUi();
   if(ringT>0&&ringT<1.5)ringT+=dt;
   if(shake>0){
     shake=Math.max(0,shake-dt);const a=shakeAmp*shake/shakeDur;
@@ -505,7 +523,8 @@ function loop(now){
   }
   draw();
   if(state==='play')$('time').textContent=elapsed.toFixed(1);
-  $('src').textContent=gyroOn&&gyroSeen?'輸入：陀螺儀（也可同時用搖桿）':gyroOn?'等待陀螺儀資料…（需 HTTPS，若沒反應請用搖桿）':'輸入：觸控搖桿／方向鍵';
+  const srcTxt=gyroOn&&gyroSeen?'輸入：陀螺儀（也可同時用搖桿）':gyroOn?'等待陀螺儀資料…（需 HTTPS，若沒反應請用搖桿）':'輸入：觸控搖桿／方向鍵';
+  $('src').textContent=MP.on?'你負責：'+(MP_LBL[MP.dir]||'')+'　'+srcTxt:srcTxt;
   requestAnimationFrame(loop);
 }
 
@@ -513,17 +532,18 @@ function loop(now){
 function renderLvBtns(){
   $('lvBtns').innerHTML=LEVELS.map((l,i)=>`<button data-i="${i}" class="${i===lvIdx?'on':''}">${i+1}</button>`).join('');
 }
-$('lvBtns').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;load(+b.dataset.i);$('setOv').hidden=true;state='play'});
+$('lvBtns').addEventListener('click',e=>{if(MP.on)return;const b=e.target.closest('button');if(!b)return;load(+b.dataset.i);$('setOv').hidden=true;state='play'});
 $('startBtn').addEventListener('click',async()=>{
   const ok=await enableGyro();
   $('startOv').hidden=true;state='play';
   if(!ok)$('src').textContent='陀螺儀未啟用，改用搖桿';
 });
 $('noGyro').addEventListener('click',()=>{$('startOv').hidden=true;state='play'});
-$('nextBtn').addEventListener('click',()=>{$('winOv').hidden=true;load((lvIdx+1)%LEVELS.length);state='play'});
+$('nextBtn').addEventListener('click',()=>{if(MP.on){if(MP.hooks.toLobby)MP.hooks.toLobby();return}$('winOv').hidden=true;load((lvIdx+1)%LEVELS.length);state='play'});
 $('againBtn').addEventListener('click',()=>{$('winOv').hidden=true;load(lvIdx);state='play'});
 let prev='menu';
-$('setBtn').addEventListener('click',()=>{prev=state;if(state==='play')state='pause';syncSet();$('setOv').hidden=false});
+$('leaveBtn').addEventListener('click',()=>{$('setOv').hidden=true;if(MP.hooks.leave)MP.hooks.leave()});
+$('setBtn').addEventListener('click',()=>{prev=state;if(state==='play'&&!MP.on)state='pause';syncSet();$('setOv').hidden=false});
 $('closeSet').addEventListener('click',()=>{$('setOv').hidden=true;if(prev==='play')state='play'});
 $('calBtn').addEventListener('click',async()=>{if(!gyroOn)await enableGyro();base={...raw};$('sensorInfo').textContent='已校正：目前角度當作水平。'});
 function syncSet(){
@@ -536,9 +556,64 @@ $('sens').addEventListener('input',e=>{cfg.sens=+e.target.value;cfg.dead=Math.mi
 $('dead').addEventListener('input',e=>{cfg.dead=Math.min(+e.target.value,cfg.sens-2);syncSet();saveCfg()});
 $('vib').addEventListener('change',e=>{cfg.vib=e.target.checked;saveCfg()});
 
+// ===== 多人連線（由 lobby.js 驅動：主機算物理，其他人只送輸入、看廣播） =====
+function mpInput(){
+  const m=MP.apply?MP.apply(MP.dir,input()):input(),c=v=>Math.max(-1,Math.min(1,v));
+  return {x:c(m.x+MP.oth.x),y:c(m.y+MP.oth.y)};
+}
+function mpPhase(){
+  if(MP.cd>0)return 0;if(state==='win')return 4;if(state==='winning')return 3;if(fallAnim>0)return 2;return 1;
+}
+function mpSnap(){
+  const r=v=>Math.round(v*1000)/1000;
+  return {x:r(ball.x),y:r(ball.y),s:r(ball.s),r:r((ball.rot||0)%(Math.PI*2)),ph:mpPhase(),fl:falls,k:hasKey?1:0,t:r(elapsed),cd:r(MP.cd),f:MP.f.map(r)};
+}
+function mpWinUi(t,f){
+  state='win';
+  $('winTitle').textContent='過關！';
+  $('winText').textContent=`用時 ${t.toFixed(1)} 秒，掉洞 ${f} 次。`+(MP.host?'':'等主機回到大廳。');
+  $('againBtn').hidden=true;$('nextBtn').hidden=!MP.host;$('nextBtn').textContent='回大廳';
+  $('winOv').hidden=false;
+}
+function clientStep(dt){
+  const raw=input(),q=v=>Math.round(v*20)/20,x=q(raw.x),y=q(raw.y),now=performance.now();
+  if(state==='play'&&MP.hooks.input&&(x!==MP.sent.x||y!==MP.sent.y)&&now-MP.sentT>=66){MP.sent={x,y};MP.sentT=now;MP.hooks.input(x,y)}
+  const r=MP.rem;if(!r||state==='win')return;
+  hasKey=!!r.k;elapsed=r.t||0;falls=r.fl||0;
+  if(!MP.synced||Math.hypot(r.x-ball.x,r.y-ball.y)>2){ball.x=r.x;ball.y=r.y;MP.synced=true}
+  else{const a=1-Math.exp(-dt*18);ball.x+=(r.x-ball.x)*a;ball.y+=(r.y-ball.y)*a}
+  ball.s=r.s;ball.rot=r.r||0;
+  const f=r.f||[];[0,1,2,3].forEach(i=>{fb[i].style.width=(f[i]||0)*100+'%'});
+  $('falls').textContent=falls;
+  if(r.ph!==MP.seen){
+    if(r.ph===2){doShake(FALL_DUR,7);buzz([70,40,160])}
+    if(r.ph===3){ringT=0.001}
+    if(r.ph===4){doShake(0.3,5);buzz([40,40,40,40,160]);mpWinUi(elapsed,falls)}
+    MP.seen=r.ph;
+  }
+}
+function mpCountdownUi(){
+  const v=MP.on?(MP.host?MP.cd:(MP.rem?MP.rem.cd:1)):0,show=v>0&&state==='play';
+  $('cdOv').hidden=!show;if(show)$('cdNum').textContent=MP.on&&!MP.host&&!MP.rem?'…':Math.ceil(v);
+}
+function mpBegin(o){
+  Object.assign(MP,{on:true,host:!!o.host,dir:o.dir||'all',apply:o.apply||null,oth:{x:0,y:0},cd:3,rem:null,seen:-1,synced:false,pubT:0,sent:{x:9,y:9},sentT:0,f:[0,0,0,0]});
+  load(o.level);
+  ['startOv','winOv','setOv'].forEach(i=>{$(i).hidden=true});
+  $('leaveBtn').hidden=false;state='play';
+}
+function mpEnd(){
+  MP.on=false;MP.rem=null;
+  ['winOv','cdOv'].forEach(i=>{$(i).hidden=true});
+  $('againBtn').hidden=false;$('nextBtn').hidden=false;$('leaveBtn').hidden=true;
+  state='menu';load(lvIdx);
+}
+
 load(0);
 requestAnimationFrame(loop);
-window.Game={enableGyro,showStart(){$('startOv').hidden=false}};
+window.Game={enableGyro,showStart(){$('startOv').hidden=false},levels:LEVELS.map(l=>l.name),hooks:MP.hooks,
+  mpBegin,mpEnd,mpActive:()=>MP.on,mpOthers(x,y){MP.oth={x,y}},mpRemote(s){MP.rem=s},
+  mpShowEnd(){if(MP.on&&state!=='win'){const r=MP.rem;mpWinUi(r&&r.t!=null?r.t:elapsed,r&&r.fl!=null?r.fl:falls)}}};
 }
 </script>
 <script type="module" src="lobby.js"></script>

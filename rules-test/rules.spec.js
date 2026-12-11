@@ -90,3 +90,39 @@ test('不能列出所有房間、不能讀根目錄', async () => {
   await assertFails(get(ref(db('a'), '/')));
   await assertSucceeds(get(ref(db('a'), `rooms/${R}`)));
 });
+
+const playing = (extra = {}) => room('a', { state: 'playing', assign: { a: 'up', b: 'down' }, players: { a: { name: '主機', joinedAt: now() }, b: { name: '小明', joinedAt: now() } }, ...extra });
+const ball = { x: 1.5, y: 1.5, s: 1, r: 0, ph: 1, fl: 0, k: 0, t: 1.2, cd: 0, f: [0, 0, 0, 0] };
+
+test('主機可開始遊戲（狀態、關卡、分配一次寫入），非主機不行', async () => {
+  await seed(room('a', { players: { a: { name: '主機', joinedAt: now() }, b: { name: '小明', joinedAt: now() } } }));
+  await assertFails(update(ref(db('b'), `rooms/${R}`), { state: 'playing', assign: { a: 'all' } }));
+  await assertSucceeds(update(ref(db('a'), `rooms/${R}`), { state: 'playing', level: 2, assign: { a: 'up', b: 'down' }, in: null, ball: null }));
+  await assertFails(update(ref(db('a'), `rooms/${R}`), { assign: { a: 'diagonal' } }));
+});
+
+test('只有主機能寫球的位置，欄位範圍被檢查', async () => {
+  await seed(playing());
+  await assertSucceeds(set(ref(db('a'), `rooms/${R}/ball`), ball));
+  await assertFails(set(ref(db('b'), `rooms/${R}/ball`), ball));
+  await assertFails(set(ref(db('a'), `rooms/${R}/ball`), { ...ball, x: 999 }));
+  await assertFails(set(ref(db('a'), `rooms/${R}/ball`), { ...ball, ph: 9 }));
+  await assertFails(set(ref(db('a'), `rooms/${R}/ball`), { ...ball, evil: 1 }));
+});
+
+test('玩家只能寫自己的輸入，必須在遊戲中、數值在 -1～1', async () => {
+  await seed(playing());
+  await assertSucceeds(set(ref(db('b'), `rooms/${R}/in/b`), { x: 0.5, y: -1 }));
+  await assertFails(set(ref(db('b'), `rooms/${R}/in/a`), { x: 0, y: 0 }));
+  await assertFails(set(ref(db('b'), `rooms/${R}/in/b`), { x: 2, y: 0 }));
+  await assertFails(set(ref(db('b'), `rooms/${R}/in/b`), { x: 0, y: 0, z: 1 }));
+  await assertFails(set(ref(db('stranger'), `rooms/${R}/in/stranger`), { x: 0, y: 0 }));
+  await assertSucceeds(remove(ref(db('b'), `rooms/${R}/in/b`)));
+});
+
+test('大廳狀態不能寫輸入；輸入與球都不能被其他人覆蓋整個房間', async () => {
+  await seed(room('a', { players: { a: { name: '主機', joinedAt: now() }, b: { name: '小明', joinedAt: now() } } }));
+  await assertFails(set(ref(db('b'), `rooms/${R}/in/b`), { x: 0, y: 0 }));
+  await seed(playing());
+  await assertFails(set(ref(db('b'), `rooms/${R}`), playing()));
+});

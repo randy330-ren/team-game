@@ -1,7 +1,7 @@
 // Firebase Realtime Database 連線層：匿名登入、建立／加入／離開房間
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js';
 import { getAuth, signInAnonymously, onAuthStateChanged } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js';
-import { getDatabase, ref, get, set, remove, onValue, onDisconnect, serverTimestamp } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-database.js';
+import { getDatabase, ref, get, set, update, remove, onValue, onDisconnect, serverTimestamp } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-database.js';
 import { firebaseConfig } from './firebase-config.js';
 import { makeCode, normCode, cleanName, CODE_RE, MAX_PLAYERS } from './room-utils.js';
 
@@ -101,6 +101,13 @@ export function watchRoom(cb) {
   return () => { if (cur && cur.unsub) { cur.unsub(); cur.unsub = null; } };
 }
 
+// 主機：一次改多個欄位（狀態、關卡、分配…）
+export function setRoom(obj) { return cur ? update(roomRef(cur.code), obj) : Promise.resolve(); }
+// 玩家：送出自己的輸入（-1～1）
+export function sendInput(x, y) { return cur ? set(ref(db, `rooms/${cur.code}/in/${uid}`), { x, y }) : Promise.resolve(); }
+// 主機：廣播球的狀態
+export function setBall(snap) { return cur ? set(ref(db, `rooms/${cur.code}/ball`), snap) : Promise.resolve(); }
+
 export async function leaveRoom() {
   if (!cur) return;
   const c = cur;
@@ -108,6 +115,7 @@ export async function leaveRoom() {
   if (c.unsub) c.unsub();
   if (c.unConn) c.unConn();
   try {
+    if (!c.isHost) await remove(ref(db, `rooms/${c.code}/in/${uid}`)).catch(() => {});
     if (c.isHost) { await onDisconnect(roomRef(c.code)).cancel(); await remove(roomRef(c.code)); }
     else { await onDisconnect(meRef(c.code)).cancel(); await remove(meRef(c.code)); }
   } catch (e) { /* 離線時由 onDisconnect 處理 */ }
