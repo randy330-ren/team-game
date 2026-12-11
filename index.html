@@ -47,6 +47,16 @@ input[type=range]{width:100%;accent-color:var(--brass);height:32px}
 .lv button{flex:1 0 20%;min-height:44px;border-radius:10px;background:#0004;font-weight:800}
 .lv button.on{background:var(--brass);color:#2a1a0c}
 .note{font-size:12px;color:var(--dim);margin-top:10px}
+#mpOv{overflow:auto;touch-action:pan-y}
+#mpOv .card{margin:auto}
+input.txt{display:block;width:100%;min-height:48px;border-radius:12px;border:2px solid #0000;background:#0006;color:var(--ink);font:inherit;font-size:17px;padding:0 14px;margin-top:8px;user-select:text;-webkit-user-select:text;touch-action:auto}
+input.txt:focus{outline:0;border-color:var(--brass)}
+input.code{text-align:center;letter-spacing:.3em;font-weight:800;text-transform:uppercase}
+.code-big{font-size:46px;font-weight:800;letter-spacing:.2em;text-align:center;color:var(--brass);margin:4px 0 2px;user-select:text;-webkit-user-select:text}
+.plist{list-style:none;margin:8px 0;padding:0;display:grid;gap:6px}
+.plist li{display:flex;align-items:center;justify-content:space-between;gap:8px;background:#0004;border-radius:10px;padding:8px 12px}
+.plist em{font-style:normal;font-size:12px;color:var(--brass)}
+#mpMsg{min-height:20px;margin:8px 0 0;color:var(--red);font-size:14px}
 </style>
 </head>
 <body>
@@ -72,6 +82,32 @@ input[type=range]{width:100%;accent-color:var(--brass);height:32px}
     <p>手機請先拿成你舒服的角度，按開始時會把那個角度當成「水平」。</p>
     <button class="btn" id="startBtn">開始（啟用陀螺儀）</button>
     <button class="btn alt" id="noGyro">不用陀螺儀，用搖桿玩</button>
+    <button class="btn alt" id="mpBtn">多人連線（大廳測試）</button>
+  </div>
+</div>
+
+<div class="ov" id="mpOv" hidden>
+  <div class="card">
+    <div id="mpMenu">
+      <h2>多人連線</h2>
+      <p>目前只有大廳：可以建立或加入房間、看到彼此，遊戲本身下一版開放。</p>
+      <input class="txt" id="mpName" type="text" maxlength="12" placeholder="你的名字" autocomplete="off" aria-label="你的名字">
+      <button class="btn" id="mpCreate">建立房間</button>
+      <input class="txt code" id="mpCode" type="text" maxlength="4" placeholder="房間碼" autocomplete="off" autocapitalize="characters" aria-label="房間碼">
+      <button class="btn alt" id="mpJoin">加入房間</button>
+      <button class="btn alt" id="mpBack">返回</button>
+    </div>
+    <div id="mpRoom" hidden>
+      <p style="margin:0">房間碼</p>
+      <div class="code-big" id="mpRoomCode">----</div>
+      <button class="btn alt" id="mpShare">分享邀請連結</button>
+      <p style="margin:14px 0 0">玩家 <span id="mpCount"></span></p>
+      <ul class="plist" id="mpList"></ul>
+      <div id="mpHostBox" hidden><button class="btn" disabled style="opacity:.5">開始遊戲（下一版開放）</button></div>
+      <p id="mpGuestNote" class="note" hidden>等主機開始遊戲…</p>
+      <button class="btn alt" id="mpLeave">離開房間</button>
+    </div>
+    <p id="mpMsg" role="status"></p>
   </div>
 </div>
 
@@ -495,7 +531,9 @@ $('vib').addEventListener('change',e=>{cfg.vib=e.target.checked;saveCfg()});
 
 load(0);
 requestAnimationFrame(loop);
+window.Game={enableGyro,showStart(){$('startOv').hidden=false}};
 }
 </script>
+<script type="module" src="lobby.js"></script>
 </body>
 </html>

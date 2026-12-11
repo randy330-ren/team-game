@@ -1,0 +1,142 @@
+// 大廳畫面：建立／加入房間、玩家名單。所有文字一律用 textContent，不用 innerHTML。
+import { sortPlayers, normCode, CODE_RE } from './room-utils.js';
+import * as Net from './net.js';
+
+const $ = (id) => document.getElementById(id);
+const ERR = {
+  bad_name: '請先輸入名字',
+  bad_code: '房間碼是 4 個字母或數字',
+  no_room: '找不到這個房間，請確認房間碼',
+  started: '這個房間已經開始遊戲了',
+  full: '房間已滿（最多 12 人）',
+  no_code: '建立房間失敗，請再試一次',
+  'PERMISSION_DENIED': '沒有權限：請確認 Firebase 資料庫規則已發布'
+};
+const errText = (e) => {
+  const m = (e && (e.message || e.code)) || '';
+  if (ERR[m]) return ERR[m];
+  if (/permission[_ ]denied/i.test(m)) return ERR.PERMISSION_DENIED;
+  return '連線失敗，請檢查網路後再試';
+};
+
+let busy = false;
+const saved = () => { try { return localStorage.getItem('maze-name') || ''; } catch (e) { return ''; } };
+const saveName = (n) => { try { localStorage.setItem('maze-name', n); } catch (e) { /* 略過 */ } };
+const inviteLink = (code) => location.origin + location.pathname + '#' + code;
+
+function view(name) {
+  $('mpMenu').hidden = name !== 'menu';
+  $('mpRoom').hidden = name !== 'room';
+}
+function msg(t) { $('mpMsg').textContent = t || ''; }
+
+function open(code) {
+  $('startOv').hidden = true;
+  $('mpOv').hidden = false;
+  $('mpName').value = saved();
+  if (code) $('mpCode').value = code;
+  view('menu');
+  msg('');
+}
+function close() {
+  $('mpOv').hidden = true;
+  if (window.Game) window.Game.showStart();
+}
+
+function renderRoom(code, room) {
+  const me = Net.myUid();
+  $('mpRoomCode').textContent = code;
+  const ul = $('mpList');
+  ul.textContent = '';
+  const list = sortPlayers(room.players);
+  for (const p of list) {
+    const li = document.createElement('li');
+    const n = document.createElement('span');
+    n.textContent = p.name;
+    li.appendChild(n);
+    const tags = [];
+    if (p.uid === room.host) tags.push('主機');
+    if (p.uid === me) tags.push('你');
+    if (tags.length) {
+      const t = document.createElement('em');
+      t.textContent = tags.join('・');
+      li.appendChild(t);
+    }
+    ul.appendChild(li);
+  }
+  $('mpCount').textContent = `${list.length} / 12 人`;
+  $('mpHostBox').hidden = room.host !== me;
+  $('mpGuestNote').hidden = room.host === me;
+}
+
+function enterRoom(code) {
+  view('room');
+  msg('');
+  Net.watchRoom((room) => {
+    if (!room) {
+      Net.leaveRoom();
+      view('menu');
+      msg('房間已關閉（主機離開了）');
+      return;
+    }
+    renderRoom(code, room);
+  });
+}
+
+async function run(fn) {
+  if (busy) return;
+  busy = true;
+  msg('連線中…');
+  try { await fn(); } catch (e) { msg(errText(e)); } finally { busy = false; }
+}
+
+$('mpBtn').addEventListener('click', () => open());
+$('mpBack').addEventListener('click', close);
+
+$('mpCreate').addEventListener('click', () => {
+  // 在點擊當下啟用陀螺儀（iOS 需要使用者手勢）；不等結果
+  if (window.Game) window.Game.enableGyro();
+  const name = $('mpName').value;
+  run(async () => {
+    const code = await Net.createRoom(name);
+    saveName($('mpName').value.trim());
+    enterRoom(code);
+  });
+});
+
+$('mpJoin').addEventListener('click', () => {
+  if (window.Game) window.Game.enableGyro();
+  const name = $('mpName').value;
+  const code = normCode($('mpCode').value);
+  run(async () => {
+    await Net.joinRoom(code, name);
+    saveName($('mpName').value.trim());
+    enterRoom(code);
+  });
+});
+
+$('mpCode').addEventListener('input', (e) => { e.target.value = normCode(e.target.value).slice(0, 4); });
+
+$('mpLeave').addEventListener('click', async () => {
+  await Net.leaveRoom();
+  view('menu');
+  msg('');
+});
+
+$('mpShare').addEventListener('click', async () => {
+  const code = $('mpRoomCode').textContent;
+  const url = inviteLink(code);
+  try {
+    if (navigator.share) { await navigator.share({ title: '一起扛的迷宮', text: `房間碼 ${code}`, url }); return; }
+  } catch (e) { return; }
+  try { await navigator.clipboard.writeText(url); msg('已複製邀請連結'); } catch (e) { msg(url); }
+});
+
+// 用邀請連結打開（網址 #ABCD）
+const h = normCode(location.hash.slice(1));
+if (CODE_RE.test(h)) {
+  history.replaceState(null, '', location.pathname + location.search);
+  open(h);
+}
+
+window.Lobby = { open, close };
