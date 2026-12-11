@@ -46,18 +46,26 @@ function keepAlive(code, name, isHost) {
   return unConn;
 }
 
-export async function createRoom(rawName) {
+// custom：自訂房間碼（留空＝系統隨機）
+export async function createRoom(rawName, custom = '') {
   await connect();
   const name = cleanName(rawName);
   if (!name) throw new Error('bad_name');
+  const want = normCode(custom);
+  if (want && !CODE_RE.test(want)) throw new Error('bad_code');
   await leaveRoom();
-  for (let i = 0; i < 8; i++) {
-    const code = makeCode();
-    if ((await get(roomRef(code))).exists()) continue;
-    await set(roomRef(code), {
-      host: uid, state: 'lobby', level: 0, createdAt: serverTimestamp(),
-      players: { [uid]: { name, joinedAt: serverTimestamp() } }
-    });
+  for (let i = 0; i < (want ? 1 : 8); i++) {
+    const code = want || makeCode();
+    if ((await get(roomRef(code))).exists()) { if (want) throw new Error('code_taken'); continue; }
+    try {
+      await set(roomRef(code), {
+        host: uid, state: 'lobby', level: 0, createdAt: serverTimestamp(),
+        players: { [uid]: { name, joinedAt: serverTimestamp() } }
+      });
+    } catch (e) {
+      if (want) throw new Error('code_taken'); // 剛好被別人搶先建立
+      throw e;
+    }
     await onDisconnect(roomRef(code)).remove();
     cur = { code, isHost: true, name };
     cur.unConn = keepAlive(code, name, true);

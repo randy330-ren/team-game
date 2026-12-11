@@ -56,6 +56,8 @@ input.code{text-align:center;letter-spacing:.3em;font-weight:800;text-transform:
 .plist{list-style:none;margin:8px 0;padding:0;display:grid;gap:6px}
 .plist li{display:flex;align-items:center;justify-content:space-between;gap:8px;background:#0004;border-radius:10px;padding:8px 12px}
 .plist em{font-style:normal;font-size:12px;color:var(--brass)}
+.qr{display:grid;place-items:center;margin:10px 0 4px}
+.qr img{width:200px;height:200px;background:#fff;padding:8px;border-radius:12px;image-rendering:pixelated}
 #mpMsg{min-height:20px;margin:8px 0 0;color:var(--red);font-size:14px}
 </style>
 </head>
@@ -80,9 +82,9 @@ input.code{text-align:center;letter-spacing:.3em;font-weight:800;text-transform:
     <h2>一起扛的迷宮</h2>
     <p>單機原型：傾斜手機讓鋼珠滾到黃銅終點，避開黑洞。下方四條力量條代表未來四位玩家各自負責的方向。</p>
     <p>手機請先拿成你舒服的角度，按開始時會把那個角度當成「水平」。</p>
-    <button class="btn" id="startBtn">開始（啟用陀螺儀）</button>
-    <button class="btn alt" id="noGyro">不用陀螺儀，用搖桿玩</button>
-    <button class="btn alt" id="mpBtn">多人連線（大廳測試）</button>
+    <button class="btn" id="mpBtn">多人連線（先啟用陀螺儀）</button>
+    <button class="btn alt" id="startBtn">單機練習（啟用陀螺儀）</button>
+    <button class="btn alt" id="noGyro">單機練習，不用陀螺儀</button>
   </div>
 </div>
 
@@ -92,6 +94,7 @@ input.code{text-align:center;letter-spacing:.3em;font-weight:800;text-transform:
       <h2>多人連線</h2>
       <p>目前只有大廳：可以建立或加入房間、看到彼此，遊戲本身下一版開放。</p>
       <input class="txt" id="mpName" type="text" maxlength="12" placeholder="你的名字" autocomplete="off" aria-label="你的名字">
+      <input class="txt code" id="mpNewCode" type="text" maxlength="4" placeholder="自訂房間碼（留空＝系統隨機）" autocomplete="off" autocapitalize="characters" aria-label="自訂房間碼">
       <button class="btn" id="mpCreate">建立房間</button>
       <input class="txt code" id="mpCode" type="text" maxlength="4" placeholder="房間碼" autocomplete="off" autocapitalize="characters" aria-label="房間碼">
       <button class="btn alt" id="mpJoin">加入房間</button>
@@ -100,6 +103,10 @@ input.code{text-align:center;letter-spacing:.3em;font-weight:800;text-transform:
     <div id="mpRoom" hidden>
       <p style="margin:0">房間碼</p>
       <div class="code-big" id="mpRoomCode">----</div>
+      <div class="qr"><img id="mpQr" alt="邀請 QR code" width="200" height="200"></div>
+      <p class="note" style="text-align:center">用手機相機掃描即可加入</p>
+      <input class="txt" id="mpLink" type="text" readonly aria-label="邀請連結">
+      <button class="btn alt" id="mpCopy">複製邀請連結</button>
       <button class="btn alt" id="mpShare">分享邀請連結</button>
       <p style="margin:14px 0 0">玩家 <span id="mpCount"></span></p>
       <ul class="plist" id="mpList"></ul>

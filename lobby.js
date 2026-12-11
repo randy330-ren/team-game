@@ -10,6 +10,7 @@ const ERR = {
   started: '這個房間已經開始遊戲了',
   full: '房間已滿（最多 12 人）',
   no_code: '建立房間失敗，請再試一次',
+  code_taken: '這個房間碼已被使用，請換一個或留空',
   'PERMISSION_DENIED': '沒有權限：請確認 Firebase 資料庫規則已發布'
 };
 const errText = (e) => {
@@ -46,6 +47,7 @@ function close() {
 function renderRoom(code, room) {
   const me = Net.myUid();
   $('mpRoomCode').textContent = code;
+  showInvite(code);
   const ul = $('mpList');
   ul.textContent = '';
   const list = sortPlayers(room.players);
@@ -69,6 +71,21 @@ function renderRoom(code, room) {
   $('mpGuestNote').hidden = room.host === me;
 }
 
+let qrFor = '';
+async function showInvite(code) {
+  const url = inviteLink(code);
+  $('mpLink').value = url;
+  if (qrFor === url) return;
+  qrFor = url;
+  try {
+    const { default: qrcode } = await import('./vendor/qrcode.mjs');
+    const q = qrcode(0, 'M');
+    q.addData(url);
+    q.make();
+    $('mpQr').src = q.createDataURL(4, 4);
+  } catch (e) { $('mpQr').removeAttribute('src'); }
+}
+
 function enterRoom(code) {
   view('room');
   msg('');
@@ -90,22 +107,24 @@ async function run(fn) {
   try { await fn(); } catch (e) { msg(errText(e)); } finally { busy = false; }
 }
 
-$('mpBtn').addEventListener('click', () => open());
+$('mpBtn').addEventListener('click', () => {
+  // 先在點擊當下啟用陀螺儀（iOS 需要使用者手勢），再進大廳
+  if (window.Game) window.Game.enableGyro();
+  open();
+});
 $('mpBack').addEventListener('click', close);
 
 $('mpCreate').addEventListener('click', () => {
-  // 在點擊當下啟用陀螺儀（iOS 需要使用者手勢）；不等結果
-  if (window.Game) window.Game.enableGyro();
   const name = $('mpName').value;
+  const custom = $('mpNewCode').value;
   run(async () => {
-    const code = await Net.createRoom(name);
+    const code = await Net.createRoom(name, custom);
     saveName($('mpName').value.trim());
     enterRoom(code);
   });
 });
 
 $('mpJoin').addEventListener('click', () => {
-  if (window.Game) window.Game.enableGyro();
   const name = $('mpName').value;
   const code = normCode($('mpCode').value);
   run(async () => {
@@ -115,7 +134,13 @@ $('mpJoin').addEventListener('click', () => {
   });
 });
 
-$('mpCode').addEventListener('input', (e) => { e.target.value = normCode(e.target.value).slice(0, 4); });
+for (const id of ['mpCode', 'mpNewCode']) $(id).addEventListener('input', (e) => { e.target.value = normCode(e.target.value).slice(0, 4); });
+
+$('mpCopy').addEventListener('click', async () => {
+  const url = $('mpLink').value;
+  try { await navigator.clipboard.writeText(url); msg('已複製邀請連結'); }
+  catch (e) { $('mpLink').select(); msg('請長按連結手動複製'); }
+});
 
 $('mpLeave').addEventListener('click', async () => {
   await Net.leaveRoom();

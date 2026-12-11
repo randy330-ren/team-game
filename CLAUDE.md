@@ -64,13 +64,14 @@
 - 先做單機原型確認手感，再加連線。
 - 連線版的方向：一支手機當主機負責算物理，其他手機每秒傳 15～20 次自己那個方向的力量，主機廣播球的位置，其他手機用內插補間。連線方式（Firebase Realtime Database 或 WebSocket）還沒決定。
 
-# 目前進度與接續任務（2026-12-11 更新，連線 PR 1 待合併）
+# 目前進度與接續任務（2026-12-11 更新，連線 PR 1 已合併、邀請流程 PR 待合併）
 
 ## 已完成
 - 單機原型：8 關（暖身、黑洞陣、鑰匙與門、蛇行、冰面、冰庫鑰匙、迴廊、終極挑戰）、計時、掉洞次數、最佳紀錄、設定面板。
 - 2026-12-11：黑洞判定縮小（擦邊不掉）、掉洞與過關動畫、畫面抖動與手機震動、冰面機制、新增第 4～8 關。手感已在手機實測過，沒有問題。
 
-- 2026-12-11 連線 PR 1（待合併，**規則要整份貼到 Console 發布**）：多人連線大廳。檔案：`firebase-config.js`（Firebase 網頁設定，公開值不是秘密）、`room-utils.js`（房間碼、名字清理、玩家排序，`room-utils.test.js`，`npm test`）、`net.js`（匿名登入、建立／加入／離開房間、`onDisconnect`、斷線重連補回名單）、`lobby.js`（大廳畫面，只用 `textContent`）、`database.rules.json`、`firebase.json`、`rules-test/rules.spec.js`（需要 Java 與 Firebase 資料庫模擬器；**雲端容器下載不到模擬器 jar（storage.googleapis.com 被擋），所以規則測試尚未實際跑過**，要在自己的電腦或能連外的環境跑）。`index.html` 起始畫面多「多人連線（大廳測試）」按鈕與 `#mpOv`，並匯出 `window.Game`。**目前只有大廳，還不能開始遊戲。**
+- 2026-12-11 連線 PR 1（已合併，**規則要整份貼到 Console 發布**）：多人連線大廳。檔案：`firebase-config.js`（Firebase 網頁設定，公開值不是秘密）、`room-utils.js`（房間碼、名字清理、玩家排序，`room-utils.test.js`，`npm test`）、`net.js`（匿名登入、建立／加入／離開房間、`onDisconnect`、斷線重連補回名單）、`lobby.js`（大廳畫面，只用 `textContent`）、`database.rules.json`、`firebase.json`、`rules-test/rules.spec.js`（需要 Java 與 Firebase 資料庫模擬器；**雲端容器下載不到模擬器 jar（storage.googleapis.com 被擋），所以規則測試尚未實際跑過**，要在自己的電腦或能連外的環境跑）。`index.html` 起始畫面多「多人連線（大廳測試）」按鈕與 `#mpOv`，並匯出 `window.Game`。**目前只有大廳，還不能開始遊戲。**
+- 2026-12-11 邀請流程（待合併，**不動規則**）：遊玩順序改為「起始畫面按『多人連線（先啟用陀螺儀）』→ 當下啟用陀螺儀 → 進大廳」，單機練習兩顆按鈕保留；建立房間可自訂房間碼（4 碼、同字元，留空＝系統隨機，被占用顯示「已被使用」）；房間畫面有 QR code（內容是邀請連結，用手機相機掃描開啟並帶入房間碼）、唯讀連結欄與「複製邀請連結」（另保留「分享」）。QR 函式庫 `vendor/qrcode.mjs`（qrcode-generator 2.0.4，MIT，自己託管，進房間時才載入）。
 - Firebase：專案 `team-gamefun`（Spark 方案），Realtime Database 在 asia-southeast1，匿名登入。資料：`rooms/{4碼}`：`host`、`state`（lobby／playing／ended）、`level`、`createdAt`、`players/{uid}`：`name`（1～12）、`joinedAt`。房間碼字元 `ABCDEFGHJKLMNPQRSTUVWXYZ23456789`，最多 12 人（**只在 App 端檢查**：Realtime Database 規則沒有 `numChildren()`，算不出人數），邀請連結 `…/team-game/#房間碼`。規則：只有主機能改房間與刪房，玩家只能寫自己的 `players/{uid}`，只有大廳狀態且未滿才能新加入，不能列出所有房間。
 - 發布規則：Firebase Console → Realtime Database → 規則，貼上 `database.rules.json` 整份並發布；**不要選測試模式**。
 
