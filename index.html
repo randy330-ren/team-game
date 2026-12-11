@@ -43,8 +43,8 @@ button{font:inherit;color:inherit;border:0;cursor:pointer}
 .btn.alt{background:#0004;color:var(--ink)}
 .row{display:flex;justify-content:space-between;align-items:center;gap:10px;margin:12px 0 4px;font-size:15px}
 input[type=range]{width:100%;accent-color:var(--brass);height:32px}
-.lv{display:flex;gap:8px;margin-top:6px}
-.lv button{flex:1;min-height:44px;border-radius:10px;background:#0004;font-weight:800}
+.lv{display:flex;flex-wrap:wrap;gap:8px;margin-top:6px}
+.lv button{flex:1 0 20%;min-height:44px;border-radius:10px;background:#0004;font-weight:800}
 .lv button.on{background:var(--brass);color:#2a1a0c}
 .note{font-size:12px;color:var(--dim);margin-top:10px}
 </style>
@@ -91,7 +91,7 @@ input[type=range]{width:100%;accent-color:var(--brass);height:32px}
     <input type="range" id="sens" min="8" max="40" step="1">
     <div class="row"><span>死區</span><b id="deadV"></b></div>
     <input type="range" id="dead" min="0" max="8" step="0.5">
-    <div class="row"><span>撞牆震動（Android）</span><input type="checkbox" id="vib" style="width:24px;height:24px;accent-color:var(--brass)"></div>
+    <div class="row"><span>震動：撞牆、掉洞、過關（Android）</span><input type="checkbox" id="vib" style="width:24px;height:24px;accent-color:var(--brass)"></div>
     <div class="row"><span>選關</span></div>
     <div class="lv" id="lvBtns"></div>
     <button class="btn" id="calBtn">以目前角度重新校正水平</button>
@@ -102,7 +102,7 @@ input[type=range]{width:100%;accent-color:var(--brass);height:32px}
 
 <script>
 {
-// ===== 關卡：# 牆  . 路  S 起點  G 終點  O 洞  K 鑰匙  D 門 =====
+// ===== 關卡：# 牆  . 路  I 冰面  S 起點  G 終點  O 洞  K 鑰匙  D 門 =====
 const LEVELS=[
  {name:'第 1 關　暖身',map:[
  '###########',
@@ -151,12 +151,92 @@ const LEVELS=[
  '#.#...#...#',
  '#.#######O#',
  '#.........#',
+ '###########']},
+ {name:'第 4 關　蛇行',map:[
+ '###########',
+ '#S........#',
+ '#.........#',
+ '#########.#',
+ '#.........#',
+ '#.O.....O.#',
+ '#.#########',
+ '#.........#',
+ '#...O.....#',
+ '#########.#',
+ '#.........#',
+ '#.....O...#',
+ '#.#########',
+ '#G........#',
+ '###########']},
+ {name:'第 5 關　冰面',map:[
+ '###########',
+ '#S........#',
+ '#.IIIIIII.#',
+ '#.IIIOIII.#',
+ '#.IIIIIII.#',
+ '#.........#',
+ '#####.#####',
+ '#.........#',
+ '#.IIIIIII.#',
+ '#.IOIIIOI.#',
+ '#.IIIIIII.#',
+ '#.........#',
+ '#.#######.#',
+ '#G.......O#',
+ '###########']},
+ {name:'第 6 關　冰庫鑰匙',map:[
+ '###########',
+ '#S.......K#',
+ '#.IIIIIII.#',
+ '#.IIIIIII.#',
+ '#.........#',
+ '#####D#####',
+ '#.........#',
+ '#.IIOIOII.#',
+ '#.IIIIIII.#',
+ '#.........#',
+ '#####.#####',
+ '#.........#',
+ '#.#########',
+ '#G........#',
+ '###########']},
+ {name:'第 7 關　迴廊',map:[
+ '###########',
+ '#S#.....#K#',
+ '#.#.###.#.#',
+ '#.#.#...#.#',
+ '#.#.#.###.#',
+ '#...#.....#',
+ '#########D#',
+ '#.........#',
+ '#.O.....O.#',
+ '#.........#',
+ '#####.#####',
+ '#.........#',
+ '#.O.....O.#',
+ '#G........#',
+ '###########']},
+ {name:'第 8 關　終極挑戰',map:[
+ '###########',
+ '#S.#.....K#',
+ '#..#.III..#',
+ '#..#.IOI..#',
+ '#..#.III..#',
+ '#.........#',
+ '#####D#####',
+ '#IIIIIIIII#',
+ '#IOIIIIIOI#',
+ '#IIIIIIIII#',
+ '#####.#####',
+ '#.........#',
+ '#.O.....O.#',
+ '#G........#',
  '###########']}
 ];
 
 const $=id=>document.getElementById(id);
 const cv=$('cv'),ctx=cv.getContext('2d');
-const R=0.32,ACC=14,FRIC=1.6,VMAX=9,REST=0.35;
+const R=0.32,ACC=14,FRIC=1.6,FRIC_ICE=0.35,VMAX=9,REST=0.35,HOLE=0.2,FALL_DUR=0.5,WIN_DUR=0.7;
 
 // ===== 設定（存在瀏覽器） =====
 let cfg={sens:22,dead:2,vib:true};
@@ -165,11 +245,15 @@ const saveCfg=()=>{try{localStorage.setItem('maze-cfg',JSON.stringify(cfg))}catc
 
 // ===== 狀態 =====
 let L,grid,W,H,start,ball,hasKey,falls,t0,elapsed,state='menu',fallAnim=0,lvIdx=0,T=30;
+let fallFrom,fallTo,winAnim=0,winFrom,goal,ringT=0,shake=0,shakeDur=0.4,shakeAmp=6;
+const buzz=p=>{if(cfg.vib&&navigator.vibrate){try{navigator.vibrate(p)}catch(e){}}};
+const doShake=(d,a)=>{shake=d;shakeDur=d;shakeAmp=a};
 
 function load(i){
   lvIdx=i;L=LEVELS[i];grid=L.map.map(r=>r.split(''));H=grid.length;W=grid[0].length;
   grid.forEach((r,y)=>r.forEach((c,x)=>{if(c==='S')start={x:x+.5,y:y+.5}}));
-  ball={x:start.x,y:start.y,vx:0,vy:0,s:1};hasKey=false;falls=0;elapsed=0;fallAnim=0;
+  grid.forEach((r,y)=>r.forEach((c,x)=>{if(c==='G')goal={x:x+.5,y:y+.5}}));
+  ball={x:start.x,y:start.y,vx:0,vy:0,s:1,rot:0};hasKey=false;falls=0;elapsed=0;fallAnim=0;winAnim=0;ringT=0;shake=0;cv.style.transform='';
   $('lvName').textContent=L.name;$('falls').textContent=0;$('time').textContent='0.0';
   renderLvBtns();resize();
 }
@@ -256,29 +340,44 @@ function step(dt){
   const inp=input();
   fb[0].style.width=Math.max(0,-inp.y)*100+'%';fb[1].style.width=Math.max(0,inp.y)*100+'%';
   fb[2].style.width=Math.max(0,-inp.x)*100+'%';fb[3].style.width=Math.max(0,inp.x)*100+'%';
+  if(state==='winning'){
+    winAnim-=dt;const t=1-Math.max(0,winAnim)/WIN_DUR,e=t*t*(3-2*t);
+    ball.x=winFrom.x+(goal.x-winFrom.x)*e;ball.y=winFrom.y+(goal.y-winFrom.y)*e;
+    ball.s=1-e;ball.rot+=dt*14;
+    if(winAnim<=0){doShake(0.3,5);buzz([40,40,40,40,160]);win()}
+    return;
+  }
   if(state!=='play')return;
   elapsed+=dt;
   if(fallAnim>0){
-    fallAnim-=dt;ball.s=Math.max(0,fallAnim/0.45);
-    if(fallAnim<=0){ball={x:start.x,y:start.y,vx:0,vy:0,s:1}}
+    fallAnim-=dt;const t=1-Math.max(0,fallAnim)/FALL_DUR,e=t*t*(3-2*t);
+    ball.x=fallFrom.x+(fallTo.x-fallFrom.x)*e;ball.y=fallFrom.y+(fallTo.y-fallFrom.y)*e;
+    ball.s=1-e;ball.rot+=dt*16;
+    if(fallAnim<=0){ball={x:start.x,y:start.y,vx:0,vy:0,s:1,rot:0}}
     return;
   }
   const n=Math.ceil(dt/0.008);
   for(let i=0;i<n;i++){
     const h=dt/n;
     ball.vx+=inp.x*ACC*h;ball.vy+=inp.y*ACC*h;
-    const f=Math.max(0,1-FRIC*h);ball.vx*=f;ball.vy*=f;
+    const fr=cell(Math.floor(ball.x),Math.floor(ball.y))==='I'?FRIC_ICE:FRIC,f=Math.max(0,1-fr*h);ball.vx*=f;ball.vy*=f;
     const sp=Math.hypot(ball.vx,ball.vy);if(sp>VMAX){ball.vx*=VMAX/sp;ball.vy*=VMAX/sp}
     ball.x+=ball.vx*h;ball.y+=ball.vy*h;
     const hit=collide();
     if(hit>2.5&&cfg.vib&&navigator.vibrate&&performance.now()-lastBuzz>120){navigator.vibrate(Math.min(40,hit*5));lastBuzz=performance.now()}
   }
   const cx=Math.floor(ball.x),cy=Math.floor(ball.y),c=cell(cx,cy),dc=Math.hypot(ball.x-cx-.5,ball.y-cy-.5);
-  if(c==='O'&&dc<0.4){fallAnim=0.45;falls++;$('falls').textContent=falls;if(cfg.vib&&navigator.vibrate)navigator.vibrate([60,40,120])}
+  if(c==='O'&&dc<HOLE){
+    fallAnim=FALL_DUR;fallFrom={x:ball.x,y:ball.y};fallTo={x:cx+.5,y:cy+.5};ball.vx=ball.vy=0;
+    falls++;$('falls').textContent=falls;doShake(FALL_DUR,7);buzz([70,40,160]);
+  }
   if(c==='K'&&!hasKey&&dc<0.5){hasKey=true;if(cfg.vib&&navigator.vibrate)navigator.vibrate(30)}
-  if(c==='G'&&dc<0.4)win();
+  if(c==='G'&&dc<0.4)startWin();
 }
 
+function startWin(){
+  state='winning';winAnim=WIN_DUR;winFrom={x:ball.x,y:ball.y};ball.vx=ball.vy=0;ringT=0.001;
+}
 function win(){
   state='win';
   const best=bestTime(lvIdx,elapsed);
@@ -323,14 +422,28 @@ function draw(){
         ctx.fillStyle='#6b3b1c';ctx.fillRect(px,py,T,T);
         ctx.fillStyle='#e2553c';ctx.fillRect(px+T*0.15,py+T*0.4,T*0.7,T*0.2);
       }else{ctx.strokeStyle='#6b3b1c88';ctx.setLineDash([4,4]);ctx.strokeRect(px+2,py+2,T-4,T-4);ctx.setLineDash([])}
+    }else if(c==='I'){
+      ctx.fillStyle='#bfe3f2aa';ctx.fillRect(px,py,T,T);
+      ctx.strokeStyle='#ffffffaa';ctx.lineWidth=1.5;
+      ctx.beginPath();ctx.moveTo(px+T*0.2,py+T*0.35);ctx.lineTo(px+T*0.45,py+T*0.12);
+      ctx.moveTo(px+T*0.55,py+T*0.85);ctx.lineTo(px+T*0.82,py+T*0.6);ctx.stroke();
     }else if(c==='S'){
       ctx.strokeStyle='#8a5a3466';ctx.lineWidth=2;ctx.beginPath();ctx.arc(px+T/2,py+T/2,T*0.3,0,7);ctx.stroke();
+    }
+  }
+  if(ringT>0&&ringT<1.2){
+    ctx.lineWidth=3;
+    for(let k=0;k<2;k++){
+      const t=ringT-k*0.25;if(t<=0)continue;
+      ctx.strokeStyle='rgba(224,169,59,'+Math.max(0,1-t/1.0)+')';
+      ctx.beginPath();ctx.arc(goal.x*T,goal.y*T,T*(0.4+t*1.4),0,Math.PI*2);ctx.stroke();
     }
   }
   const bx=ball.x*T,by=ball.y*T,br=R*T*ball.s;
   if(br>0.5){
     ctx.fillStyle='#00000040';circle(bx+br*0.3,by+br*0.45,br);
-    const bg=ctx.createRadialGradient(bx-br*0.35,by-br*0.4,br*0.1,bx,by,br);
+    const cr=Math.cos(ball.rot||0),sr=Math.sin(ball.rot||0),hx=bx+(-0.35*cr+0.4*sr)*br,hy=by+(-0.35*sr-0.4*cr)*br;
+    const bg=ctx.createRadialGradient(hx,hy,br*0.1,bx,by,br);
     bg.addColorStop(0,'#ffffff');bg.addColorStop(0.35,'#c3c8ce');bg.addColorStop(1,'#4b5159');
     ctx.fillStyle=bg;circle(bx,by,br);
   }
@@ -341,7 +454,13 @@ function circle(x,y,r){ctx.beginPath();ctx.arc(x,y,r,0,Math.PI*2);ctx.fill()}
 let last=performance.now();
 function loop(now){
   const dt=Math.min(0.05,(now-last)/1000);last=now;
-  step(dt);draw();
+  step(dt);
+  if(ringT>0&&ringT<1.5)ringT+=dt;
+  if(shake>0){
+    shake=Math.max(0,shake-dt);const a=shakeAmp*shake/shakeDur;
+    cv.style.transform=shake>0?`translate(${(Math.random()*2-1)*a}px,${(Math.random()*2-1)*a}px)`:'';
+  }
+  draw();
   if(state==='play')$('time').textContent=elapsed.toFixed(1);
   $('src').textContent=gyroOn&&gyroSeen?'輸入：陀螺儀（也可同時用搖桿）':gyroOn?'等待陀螺儀資料…（需 HTTPS，若沒反應請用搖桿）':'輸入：觸控搖桿／方向鍵';
   requestAnimationFrame(loop);
