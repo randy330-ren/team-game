@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { assignDirs, applyDir, sumOthers } from './game-utils.js';
+import { assignDirs, applyDir, sumOthers, ownerNames } from './game-utils.js';
 
 test('assignDirs：1～4 人，5 人以上丟錯', () => {
   assert.deepEqual(assignDirs(1), ['all']);
@@ -41,4 +41,12 @@ test('sumOthers：合成後限制在 -1～1；沒資料回 0', () => {
   const assign = { a: 'all', b: 'all', c: 'all' };
   assert.deepEqual(sumOthers('a', players, { b: { x: 1, y: 1 }, c: { x: 1, y: 1 } }, assign), { x: 1, y: 1 });
   assert.deepEqual(sumOthers('a', players, null, assign), { x: 0, y: 0 });
+});
+
+test('ownerNames：各方向的負責人，自己標「你」，離線標註', () => {
+  const roster = { a: '主機', b: '小明' };
+  assert.deepEqual(ownerNames(roster, { a: 'y', b: 'x' }, { a: 1, b: 1 }, 'a'), ['你', '你', '小明', '小明']);
+  assert.deepEqual(ownerNames(roster, { a: 'all' }, { a: 1 }, 'a'), ['你', '你', '你', '你']);
+  assert.deepEqual(ownerNames(roster, { a: 'up', b: 'down' }, { a: 1 }, 'a'), ['你', '小明（離線）', '—', '—']);
+  assert.deepEqual(ownerNames(null, null, null, 'a'), ['—', '—', '—', '—']);
 });

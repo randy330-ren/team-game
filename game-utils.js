@@ -38,3 +38,18 @@ export function sumOthers(me, players, inputs, assign) {
   }
   return { x: c1(x), y: c1(y) };
 }
+
+const OWN = [['all', 'y', 'up'], ['all', 'y', 'down'], ['all', 'x', 'left'], ['all', 'x', 'right']]; // 上、下、左、右
+
+// 回傳 4 個方向各自的負責人文字（名字；自己加（你）；已離開的加（離線）；沒人負責回 '—'）
+export function ownerNames(roster, assign, present, me) {
+  return OWN.map((codes) => {
+    const names = Object.keys(assign || {})
+      .filter((u) => codes.includes(assign[u]))
+      .map((u) => {
+        const n = u === me ? '你' : String((roster && roster[u]) || '玩家');
+        return n + (u === me ? '' : present && present[u] ? '' : '（離線）');
+      });
+    return names.length ? names.join('、') : '—';
+  });
+}
