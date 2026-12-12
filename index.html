@@ -28,6 +28,7 @@ button{font:inherit;color:inherit;border:0;cursor:pointer}
 .bottom{width:100%;max-width:520px;display:grid;grid-template-columns:1fr 112px;gap:12px;align-items:center}
 .forces{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 10px}
 .f{font-size:13px;color:var(--dim)}
+.f>span{display:inline-block;max-width:calc(100% - 1.6em);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:bottom}
 .f b{color:var(--ink);font-weight:800}
 .bar{height:8px;border-radius:4px;background:#0006;overflow:hidden;margin-top:2px}
 .bar i{display:block;height:100%;width:0;background:var(--brass);border-radius:4px}
@@ -50,6 +51,7 @@ input[type=range]{width:100%;accent-color:var(--brass);height:32px}
 .note{font-size:12px;color:var(--dim);margin-top:10px}
 #mpOv{overflow:auto;touch-action:pan-y}
 #mpOv .card{margin:auto}
+input.txt[hidden]{display:none}
 input.txt{display:block;width:100%;min-height:48px;border-radius:12px;border:2px solid #0000;background:#0006;color:var(--ink);font:inherit;font-size:17px;padding:0 14px;margin-top:8px;user-select:text;-webkit-user-select:text;touch-action:auto}
 input.txt:focus{outline:0;border-color:var(--brass)}
 input.code{text-align:center;letter-spacing:.3em;font-weight:800;text-transform:uppercase}
@@ -298,7 +300,7 @@ const saveCfg=()=>{try{localStorage.setItem('maze-cfg',JSON.stringify(cfg))}catc
 
 // ===== 狀態 =====
 let L,grid,W,H,start,ball,hasKey,falls,t0,elapsed,state='menu',fallAnim=0,lvIdx=0,T=30;
-let fallFrom,fallTo,winAnim=0,winFrom,goal,ringT=0,shake=0,shakeDur=0.4,shakeAmp=6;
+let DPR=1,fallFrom,fallTo,winAnim=0,winFrom,goal,ringT=0,shake=0,shakeDur=0.4,shakeAmp=6;
 const buzz=p=>{if(cfg.vib&&navigator.vibrate){try{navigator.vibrate(p)}catch(e){}}};
 const doShake=(d,a)=>{shake=d;shakeDur=d;shakeAmp=a};
 const MP={on:false,host:false,dir:'all',apply:null,oth:{x:0,y:0},cd:0,rem:null,seen:-1,synced:false,pubT:0,sent:{x:9,y:9},sentT:0,f:[0,0,0,0],hooks:{}};
@@ -320,11 +322,12 @@ function resize(){
   if(!grid)return;
   const st=$('stage').getBoundingClientRect();
   T=Math.max(12,Math.floor(Math.min((st.width-16)/W,(st.height-16)/H)));
-  const d=window.devicePixelRatio||1;
+  const d=Math.min(2,window.devicePixelRatio||1);DPR=d;
   cv.width=W*T*d;cv.height=H*T*d;cv.style.width=W*T+'px';cv.style.height=H*T+'px';
   ctx.setTransform(d,0,0,d,0,0);
 }
 const ro=new ResizeObserver(resize);ro.observe($('stage'));
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)resize()});
 
 // ===== 輸入：陀螺儀 + 搖桿 + 鍵盤 =====
 let gyroOn=false,gyroSeen=false,raw={b:0,g:0},base={b:0,g:0},joy={x:0,y:0},keys={};
@@ -370,7 +373,7 @@ pad.addEventListener('pointerup',padEnd);pad.addEventListener('pointercancel',pa
 
 // ===== 力量條：未來每位玩家負責一個方向 =====
 const DIRS=[['A','上'],['B','下'],['C','左'],['D','右']];
-$('forces').innerHTML=DIRS.map(([p,d],i)=>`<div class="f">玩家 ${p}：<b>${d}</b><div class="bar"><i id="fb${i}"></i></div></div>`).join('');
+$('forces').innerHTML=DIRS.map(([p,d],i)=>`<div class="f"><span id="fn${i}">玩家 ${p}</span>：<b>${d}</b><div class="bar"><i id="fb${i}"></i></div></div>`).join('');
 const fb=[0,1,2,3].map(i=>$('fb'+i));
 
 // ===== 物理 =====
@@ -453,6 +456,7 @@ function bestTime(i,t){
 // ===== 繪圖 =====
 function draw(){
   if(!grid)return;
+  ctx.setTransform(DPR,0,0,DPR,0,0); // 手機瀏覽器可能重設畫布，每幀重套
   const w=W*T,h=H*T;
   const g=ctx.createLinearGradient(0,0,w,h);g.addColorStop(0,'#ecd0a4');g.addColorStop(1,'#d9b17c');
   ctx.fillStyle=g;ctx.fillRect(0,0,w,h);
@@ -602,8 +606,9 @@ function mpBegin(o){
   ['startOv','winOv','setOv'].forEach(i=>{$(i).hidden=true});
   $('leaveBtn').hidden=false;state='play';
 }
+function mpNames(a){[0,1,2,3].forEach(i=>{$('fn'+i).textContent=a&&a[i]!=null?a[i]:'玩家 '+DIRS[i][0]})}
 function mpEnd(){
-  MP.on=false;MP.rem=null;
+  MP.on=false;MP.rem=null;mpNames(null);
   ['winOv','cdOv'].forEach(i=>{$(i).hidden=true});
   $('againBtn').hidden=false;$('nextBtn').hidden=false;$('leaveBtn').hidden=true;
   state='menu';load(lvIdx);
@@ -612,7 +617,7 @@ function mpEnd(){
 load(0);
 requestAnimationFrame(loop);
 window.Game={enableGyro,showStart(){$('startOv').hidden=false},levels:LEVELS.map(l=>l.name),hooks:MP.hooks,
-  mpBegin,mpEnd,mpActive:()=>MP.on,mpOthers(x,y){MP.oth={x,y}},mpRemote(s){MP.rem=s},
+  mpBegin,mpEnd,mpNames,mpActive:()=>MP.on,mpOthers(x,y){MP.oth={x,y}},mpRemote(s){MP.rem=s},
   mpShowEnd(){if(MP.on&&state!=='win'){const r=MP.rem;mpWinUi(r&&r.t!=null?r.t:elapsed,r&&r.fl!=null?r.fl:falls)}}};
 }
 </script>

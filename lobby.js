@@ -1,7 +1,7 @@
 // 大廳畫面：建立／加入房間、玩家名單。所有文字一律用 textContent，不用 innerHTML。
 import { sortPlayers, normCode, CODE_RE } from './room-utils.js';
 import * as Net from './net.js';
-import { assignDirs, applyDir, sumOthers, MAX_PLAY } from './game-utils.js';
+import { assignDirs, applyDir, sumOthers, ownerNames, MAX_PLAY } from './game-utils.js';
 
 const $ = (id) => document.getElementById(id);
 const ERR = {
@@ -39,6 +39,8 @@ function open(code) {
   $('mpOv').hidden = false;
   $('mpName').value = saved();
   if (code) $('mpCode').value = code;
+  // 用邀請連結進來的人只需要加入，不顯示建立房間
+  $('mpNewCode').hidden = $('mpCreate').hidden = !!code;
   view('menu');
   msg('');
 }
@@ -111,6 +113,16 @@ async function showInvite(code) {
 
 function endGame() { if (window.Game && window.Game.mpActive()) window.Game.mpEnd(); }
 
+let roster = {};
+let namesSig = '';
+function updateNames(room) {
+  const names = ownerNames(roster, room.assign, room.players, Net.myUid());
+  const sig = names.join('|');
+  if (sig === namesSig) return;
+  namesSig = sig;
+  window.Game.mpNames(names);
+}
+
 function startGame(room, isHost) {
   const g = window.Game, me = Net.myUid();
   const dir = (room.assign && room.assign[me]) || 'all';
@@ -120,6 +132,9 @@ function startGame(room, isHost) {
   g.hooks.ended = () => Net.setRoom({ state: 'ended' }).catch(fail);
   g.hooks.toLobby = () => Net.setRoom({ state: 'lobby', in: null, ball: null, assign: null }).catch((e) => msg(errText(e)));
   g.hooks.leave = async () => { endGame(); await Net.leaveRoom(); view('menu'); msg(''); g.showStart(); };
+  roster = {};
+  for (const [u, p] of Object.entries(room.players || {})) roster[u] = (p && p.name) || '';
+  namesSig = '';
   $('mpOv').hidden = true;
   g.mpBegin({ host: isHost, level: room.level || 0, dir, apply: applyDir });
 }
@@ -142,6 +157,7 @@ function onRoom(code, room) {
   else if (room.state === 'lobby' && g.mpActive()) { endGame(); $('mpOv').hidden = false; view('room'); lastSig = ''; }
   else if (room.state === 'ended' && g.mpActive()) g.mpShowEnd();
   if (g.mpActive()) {
+    updateNames(room);
     if (isHost) { const o = sumOthers(me, room.players, room.in, room.assign); g.mpOthers(o.x, o.y); }
     else if (room.ball) g.mpRemote(room.ball); // 剛開始的第一筆
   }
