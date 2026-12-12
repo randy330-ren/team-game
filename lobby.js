@@ -1,7 +1,7 @@
 // 大廳畫面：建立／加入房間、玩家名單。所有文字一律用 textContent，不用 innerHTML。
 import { sortPlayers, normCode, CODE_RE } from './room-utils.js';
 import * as Net from './net.js';
-import { assignDirs, applyDir, sumOthers, ownerNames, MAX_PLAY } from './game-utils.js';
+import { assignDirs, applyDir, sumOthers, ownerNames, MAX_PLAY, dirLetters, dirText, takeover, needPause, makeHbTracker, resultList, PAUSE_SEC, STALE_MS } from './game-utils.js';
 
 const $ = (id) => document.getElementById(id);
 const ERR = {
@@ -111,32 +111,108 @@ async function showInvite(code) {
   } catch (e) { $('mpQr').removeAttribute('src'); }
 }
 
-function endGame() { if (window.Game && window.Game.mpActive()) window.Game.mpEnd(); }
+function endGame() {
+  Net.stopHeartbeat();
+  if (hostTimer) { clearInterval(hostTimer); hostTimer = null; }
+  if (window.Game && window.Game.mpActive()) window.Game.mpEnd();
+}
 
-let roster = {};
-let namesSig = '';
-function updateNames(room) {
-  const names = ownerNames(roster, room.assign, room.players, Net.myUid());
+// ===== 遊戲中：斷線接替、暫停、心跳 =====
+const tracker = makeHbTracker(STALE_MS);
+let gameT0 = 0, curRound = -1, baseOrder = [], prevMembers = null, lastEffSig = '', pauseStart = null, pauseOver = false, hostTimer = null;
+const effOf = (room, me) => {
+  const e = room.eff && room.eff[me];
+  return dirLetters(e) || dirLetters(room.assign && room.assign[me]) || 'udlr';
+};
+
+// 主機：算出誰還在、誰接替誰、要不要暫停；其他人只讀主機寫的 eff
+function hostStep(room) {
+  const g = window.Game, me = Net.myUid();
+  if (!g.mpActive() || room.state !== 'playing' || !room.assign) return;
+  const now = performance.now();
+  tracker.update(room.hb, now, Object.keys(room.players || {}));
+  const alive = tracker.alive(now), present = {};
+  const grace = now - gameT0 < 8000; // 開局的前幾秒，別人的手機可能還沒開始送心跳
+  for (const u of baseOrder) if (u === me || (room.players && room.players[u] && (alive[u] || grace))) present[u] = true;
+  const eff = takeover(baseOrder, room.assign, present);
+  const sig = JSON.stringify(eff);
+  if (sig !== lastEffSig) { lastEffSig = sig; Net.setRoom({ eff }).catch(() => { lastEffSig = ''; }); }
+  // 暫停：少於一半人就等，最多 PAUSE_SEC 秒，之後不管人數直接繼續（人數回到一半以上才重置）
+  const np = Object.keys(present).length, nt = baseOrder.length;
+  if (!needPause(nt, np)) { pauseOver = false; pauseStart = null; g.mpPause(0, np, nt); }
+  else if (!pauseOver) {
+    if (pauseStart === null) pauseStart = now;
+    const left = PAUSE_SEC - (now - pauseStart) / 1000;
+    if (left <= 0) { pauseOver = true; pauseStart = null; g.mpPause(0, np, nt); }
+    else g.mpPause(left, np, nt);
+  } else g.mpPause(0, np, nt);
+  const mine = dirLetters(eff[me]) || 'udlr';
+  g.mpSetDir(mine, dirText(mine));
+  const o = sumOthers(me, present, room.in, eff);
+  g.mpOthers(o.x, o.y);
+  showNames(room, eff);
+}
+
+function showNames(room, eff) {
+  const names = ownerNames(roster, room.assign, eff, Net.myUid());
   const sig = names.join('|');
   if (sig === namesSig) return;
   namesSig = sig;
   window.Game.mpNames(names);
 }
 
+// 所有人：有人加入／斷線時發出提示音與訊息
+function memberCue(room) {
+  const g = window.Game, me = Net.myUid();
+  const cur = new Set(Object.keys(room.players || {}));
+  for (const [u, p] of Object.entries(room.players || {})) if (p && p.name) roster[u] = p.name;
+  if (prevMembers) {
+    for (const u of cur) if (!prevMembers.has(u) && u !== me) { g.sfx('join', 1); g.toast(`${roster[u] || '玩家'} 回來了`); }
+    for (const u of prevMembers) if (!cur.has(u) && u !== me) { g.sfx('join', -1); g.toast(`${roster[u] || '玩家'} 斷線了`); }
+  }
+  prevMembers = cur;
+}
+
+// 房主：重玩這關／下一關（用目前還在名單內的人重新分配方向）
+async function restart(level) {
+  const room = lastRoom;
+  if (!room) return;
+  const list = sortPlayers(room.players);
+  if (list.length > MAX_PLAY) throw new Error('too_many');
+  const codes = assignDirs(list.length);
+  const assign = {};
+  list.forEach((p, i) => { assign[p.uid] = codes[i]; });
+  await Net.setRoom({ state: 'playing', level, assign, rd: (room.rd || 0) + 1, in: null, ball: null, eff: null, hb: null });
+}
+
+let roster = {};
+let namesSig = '';
+
 function startGame(room, isHost) {
   const g = window.Game, me = Net.myUid();
-  const dir = (room.assign && room.assign[me]) || 'all';
   const fail = (e) => { /* 暫時失敗不中斷遊戲 */ };
   g.hooks.pub = isHost ? (s) => Net.setBall(s).catch(fail) : null;
   g.hooks.input = isHost ? null : (x, y) => Net.sendInput(x, y).catch(fail);
   g.hooks.ended = () => Net.setRoom({ state: 'ended' }).catch(fail);
-  g.hooks.toLobby = () => Net.setRoom({ state: 'lobby', in: null, ball: null, assign: null }).catch((e) => msg(errText(e)));
+  g.hooks.toLobby = () => Net.setRoom({ state: 'lobby', in: null, ball: null, assign: null, eff: null, hb: null }).catch((e) => msg(errText(e)));
+  const again = (fn) => () => { g.hooks.msg(''); fn().catch((e) => g.hooks.msg(errText(e))); };
+  g.hooks.again = again(() => restart(room.level || 0));
+  g.hooks.next = again(() => restart(((lastRoom && lastRoom.level) || 0) + 1 >= g.levels.length ? 0 : ((lastRoom && lastRoom.level) || 0) + 1));
   g.hooks.leave = async () => { endGame(); await Net.leaveRoom(); view('menu'); msg(''); g.showStart(); };
+  g.hooks.msg = (t) => { const e = document.getElementById('winMsg'); if (e) e.textContent = t || ''; };
+  curRound = room.rd || 0;
   roster = {};
   for (const [u, p] of Object.entries(room.players || {})) roster[u] = (p && p.name) || '';
+  // 開局順序（先加入的排前面）：接替時同數量的人依這個順序決定
+  baseOrder = sortPlayers(room.players).map((p) => p.uid).filter((u) => room.assign && room.assign[u]);
+  for (const u of Object.keys(room.assign || {})) if (!baseOrder.includes(u)) baseOrder.push(u);
   namesSig = '';
+  gameT0 = performance.now(); tracker.reset(); lastEffSig = ''; pauseStart = null; pauseOver = false; prevMembers = null;
   $('mpOv').hidden = true;
-  g.mpBegin({ host: isHost, level: room.level || 0, dir, apply: applyDir });
+  const letters = effOf(room, me);
+  g.mpBegin({ host: isHost, level: room.level || 0, dir: letters, dirT: dirText(letters), apply: applyDir, res: resultList(baseOrder, roster, room.assign) });
+  if (isHost) { if (hostTimer) clearInterval(hostTimer); hostTimer = setInterval(() => { if (lastRoom) hostStep(lastRoom); }, 1000); }
+  else Net.startHeartbeat();
 }
 
 function onRoom(code, room) {
@@ -153,13 +229,18 @@ function onRoom(code, room) {
   lastRoom = room;
   const isHost = room.host === me;
   if (g.mpActive() && !isHost && room.ball) g.mpRemote(room.ball);
-  if (room.state === 'playing' && !g.mpActive()) startGame(room, isHost);
+  if (room.state === 'playing' && (!g.mpActive() || (room.rd || 0) !== curRound)) { if (g.mpActive()) endGame(); startGame(room, isHost); }
   else if (room.state === 'lobby' && g.mpActive()) { endGame(); $('mpOv').hidden = false; view('room'); lastSig = ''; }
   else if (room.state === 'ended' && g.mpActive()) g.mpShowEnd();
   if (g.mpActive()) {
-    updateNames(room);
-    if (isHost) { const o = sumOthers(me, room.players, room.in, room.assign); g.mpOthers(o.x, o.y); }
-    else if (room.ball) g.mpRemote(room.ball); // 剛開始的第一筆
+    memberCue(room);
+    if (isHost) hostStep(room);
+    else {
+      const letters = effOf(room, me);
+      g.mpSetDir(letters, dirText(letters));
+      showNames(room, room.eff || null);
+      if (room.ball) g.mpRemote(room.ball); // 剛開始的第一筆
+    }
   }
   if (room.state === 'lobby') renderRoom(code, room);
 }
@@ -180,12 +261,14 @@ async function run(fn) {
 
 $('mpBtn').addEventListener('click', () => {
   // 先在點擊當下啟用陀螺儀（iOS 需要使用者手勢），再進大廳
-  if (window.Game) window.Game.enableGyro();
-  open();
+  if (window.Game) { window.Game.enableGyro(); window.Game.askSound(() => open()); } else open();
 });
 $('mpBack').addEventListener('click', close);
 
-$('mpCreate').addEventListener('click', () => {
+// 進遊戲前一定先問過音效；邀請連結進來的人沒有按過起始畫面，這裡也順便在點擊當下啟用陀螺儀
+const gate = (fn) => { const g = window.Game; if (g) { g.enableGyro(); g.askSound(fn); } else fn(); };
+
+$('mpCreate').addEventListener('click', () => gate(() => {
   const name = $('mpName').value;
   const custom = $('mpNewCode').value;
   run(async () => {
@@ -193,9 +276,9 @@ $('mpCreate').addEventListener('click', () => {
     saveName($('mpName').value.trim());
     enterRoom(code);
   });
-});
+}));
 
-$('mpJoin').addEventListener('click', () => {
+$('mpJoin').addEventListener('click', () => gate(() => {
   const name = $('mpName').value;
   const code = normCode($('mpCode').value);
   run(async () => {
@@ -203,7 +286,7 @@ $('mpJoin').addEventListener('click', () => {
     saveName($('mpName').value.trim());
     enterRoom(code);
   });
-});
+}));
 
 for (const id of ['mpCode', 'mpNewCode']) $(id).addEventListener('input', (e) => { e.target.value = normCode(e.target.value).slice(0, 4); });
 
@@ -221,7 +304,7 @@ $('mpStart').addEventListener('click', () => run(async () => {
   const codes = assignDirs(list.length);
   const assign = {};
   list.forEach((p, i) => { assign[p.uid] = codes[i]; });
-  await Net.setRoom({ state: 'playing', level: room.level || 0, assign, in: null, ball: null });
+  await Net.setRoom({ state: 'playing', level: room.level || 0, assign, rd: (room.rd || 0) + 1, in: null, ball: null, eff: null, hb: null });
   msg('');
 }));
 
