@@ -11,7 +11,7 @@
         "state": { ".validate": "newData.isString() && (newData.val() === 'lobby' || newData.val() === 'playing' || newData.val() === 'ended')" },
         "level": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 99" },
         "createdAt": { ".validate": "newData.isNumber() && newData.val() <= now" },
-        "assign": { "$uid": { ".validate": "newData.isString() && (newData.val() === 'all' || newData.val() === 'x' || newData.val() === 'y' || newData.val() === 'up' || newData.val() === 'down' || newData.val() === 'left' || newData.val() === 'right')" } },
+        "assign": { "$uid": { ".validate": "newData.isString() && (newData.val() === 'all' || newData.val() === 'x' || newData.val() === 'y' || newData.val() === 'up' || newData.val() === 'down' || newData.val() === 'left' || newData.val() === 'right' || newData.val() === 'upright' || newData.val() === 'downleft' || newData.val() === 'upleft' || newData.val() === 'downright')" } },
         "ball": {
           ".validate": "newData.hasChildren(['x', 'y', 's', 'ph'])",
           "x": { ".validate": "newData.isNumber() && newData.val() >= -5 && newData.val() <= 40" },
@@ -28,6 +28,7 @@
           "np": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 12" },
           "nt": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 12" },
           "wh": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 99999999" },
+          "pf": { "$i": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 1" } },
           "$other": { ".validate": false }
         },
         "in": {
@@ -49,7 +50,7 @@
           }
         },
         "rd": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 99999" },
-        "eff": { "$uid": { ".validate": "newData.isString() && newData.val().matches(/^[udlr]{1,4}$/)" } },
+        "eff": { "$uid": { ".validate": "newData.isString() && newData.val().matches(/^[udlrABCD]{1,8}$/)" } },
         "hb": {
           "$uid": { ".write": "auth != null && $uid === auth.uid && root.child('rooms').child($room).child('players').child(auth.uid).exists() && (!newData.exists() || root.child('rooms').child($room).child('state').val() === 'playing')", ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 4000000000000" }
         },

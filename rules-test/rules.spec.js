@@ -186,3 +186,27 @@ test('重玩／下一關：主機一次寫入新一輪（rd、assign、清掉 in
   await assertFails(update(ref(db('a'), `rooms/${R}`), { rd: -1 }));
   await assertFails(update(ref(db('a'), `rooms/${R}`), { rd: 1e6 }));
 });
+
+// ===== 連線遊玩 PR 3B：最多 8 人（斜向）=====
+test('8 人分配：斜向代號可寫入、亂寫的代號被擋', async () => {
+  await seed(room('a', { players: { a: { name: '主機', joinedAt: now() } } }));
+  const assign = { a: 'up', b: 'down', c: 'left', d: 'right', e: 'upright', f: 'downleft', g: 'upleft', h: 'downright' };
+  await assertSucceeds(update(ref(db('a'), `rooms/${R}`), { state: 'playing', assign, rd: 1 }));
+  await assertFails(update(ref(db('a'), `rooms/${R}`), { assign: { a: 'rightup' } }));
+  await assertFails(update(ref(db('b'), `rooms/${R}`), { assign }));
+});
+
+test('接替分配 eff：斜向字母 A～D 可用，其他字母不行', async () => {
+  await seed(playing());
+  await assertSucceeds(set(ref(db('a'), `rooms/${R}/eff`), { a: 'uA', b: 'dBCD' }));
+  await assertSucceeds(set(ref(db('a'), `rooms/${R}/eff`), { a: 'udlrABCD' }));
+  await assertFails(set(ref(db('a'), `rooms/${R}/eff`), { a: 'E' }));
+  await assertFails(set(ref(db('a'), `rooms/${R}/eff`), { a: 'udlrABCDu' }));
+});
+
+test('每人出力 pf：只有主機能寫、範圍 0～1', async () => {
+  await seed(playing());
+  await assertSucceeds(set(ref(db('a'), `rooms/${R}/ball`), { ...ball, pf: [0, 0.5, 1, 0, 0, 0, 0, 0] }));
+  await assertFails(set(ref(db('b'), `rooms/${R}/ball`), { ...ball, pf: [0] }));
+  await assertFails(set(ref(db('a'), `rooms/${R}/ball`), { ...ball, pf: [2] }));
+});
