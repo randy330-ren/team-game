@@ -26,7 +26,7 @@ button{font:inherit;color:inherit;border:0;cursor:pointer}
 #stage{flex:1;width:100%;display:grid;place-items:center;min-height:0}
 #cv{border-radius:14px;box-shadow:0 18px 40px #0009,0 0 0 6px #5b3a22,0 0 0 8px #2a1a10}
 .bottom{width:100%;max-width:520px;display:grid;grid-template-columns:1fr 112px;gap:12px;align-items:center}
-.forces{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 10px}
+.forces{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 10px;max-height:150px;overflow-y:auto;touch-action:pan-y}
 .f{font-size:13px;color:var(--dim)}
 .f>span{display:inline-block;max-width:calc(100% - 1.6em);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:bottom}
 .f b{color:var(--ink);font-weight:800}
@@ -111,7 +111,7 @@ input.code{text-align:center;letter-spacing:.3em;font-weight:800;text-transform:
   <div class="card">
     <div id="mpMenu">
       <h2>多人連線</h2>
-      <p>建立或加入房間，主機按開始後大家一起玩（最多 4 人）。</p>
+      <p>建立或加入房間，主機按開始後大家一起玩（最多 8 人）。</p>
       <input class="txt" id="mpName" type="text" maxlength="12" placeholder="你的名字" autocomplete="off" aria-label="你的名字">
       <input class="txt code" id="mpNewCode" type="text" maxlength="4" placeholder="自訂房間碼（留空＝系統隨機）" autocomplete="off" autocapitalize="characters" aria-label="自訂房間碼">
       <button class="btn" id="mpCreate">建立房間</button>
@@ -368,7 +368,7 @@ function sndChoose(on){
 let toastT=0;
 function toast(t){const e=$('toast');e.textContent=String(t||'');e.hidden=false;clearTimeout(toastT);toastT=setTimeout(()=>{e.hidden=true},2500)}
 
-const MP={on:false,host:false,dir:'udlr',dirT:'全部方向',apply:null,oth:{x:0,y:0},cd:0,rem:null,seen:-1,synced:false,pubT:0,sent:{x:9,y:9},sentT:0,f:[0,0,0,0],pz:0,np:0,nt:0,wh:0,whSeen:null,kSeen:null,cdN:0,res:[],hooks:{}};
+const MP={meIdx:-1,own:0,pf:[],on:false,host:false,dir:'udlr',dirT:'全部方向',apply:null,oth:{x:0,y:0},cd:0,rem:null,seen:-1,synced:false,pubT:0,sent:{x:9,y:9},sentT:0,f:[0,0,0,0],pz:0,np:0,nt:0,wh:0,whSeen:null,kSeen:null,cdN:0,res:[],hooks:{}};
 
 function load(i){
   lvIdx=i;L=LEVELS[i];grid=L.map.map(r=>r.split(''));H=grid.length;W=grid[0].length;
@@ -438,8 +438,27 @@ pad.addEventListener('pointerup',padEnd);pad.addEventListener('pointercancel',pa
 
 // ===== 力量條：未來每位玩家負責一個方向 =====
 const DIRS=[['A','上'],['B','下'],['C','左'],['D','右']];
-$('forces').innerHTML=DIRS.map(([p,d],i)=>`<div class="f"><span id="fn${i}">玩家 ${p}</span>：<b>${d}</b><div class="bar"><i id="fb${i}"></i></div></div>`).join('');
-const fb=[0,1,2,3].map(i=>$('fb'+i));
+let fb=[],rowMode=false,rowBars=[],rowSig='';
+function buildFour(){
+  $('forces').innerHTML=DIRS.map(([p,d],i)=>`<div class="f"><span id="fn${i}">玩家 ${p}</span>：<b>${d}</b><div class="bar"><i id="fb${i}"></i></div></div>`).join('');
+  fb=[0,1,2,3].map(i=>$('fb'+i));rowMode=false;rowBars=[];rowSig='';
+}
+buildFour();
+const bars4=(a,b,c,d)=>{if(rowMode)return;fb[0].style.width=a*100+'%';fb[1].style.width=b*100+'%';fb[2].style.width=c*100+'%';fb[3].style.width=d*100+'%'};
+const barsRows=pf=>{rowBars.forEach((e,i)=>{e.style.width=Math.max(0,Math.min(1,(pf&&pf[i])||0))*100+'%'})};
+// 5 人以上：每人一列（名字＋箭頭＋這個人自己的出力）；4 人以下維持上／下／左／右四條
+function mpRows(rows,meIdx){
+  MP.meIdx=meIdx;
+  if(!rows||rows.length<=4){if(rowMode)buildFour();return}
+  const sig=JSON.stringify(rows);if(rowMode&&sig===rowSig)return;
+  rowMode=true;rowSig=sig;rowBars=[];
+  const box=$('forces');box.textContent='';
+  rows.forEach(r=>{
+    const d=document.createElement('div'),sp=document.createElement('span'),b=document.createElement('b'),bar=document.createElement('div'),i=document.createElement('i');
+    d.className='f';sp.textContent=r.n;b.textContent=r.a;bar.className='bar';bar.appendChild(i);
+    d.append(sp,'：',b,bar);box.appendChild(d);rowBars.push(i);
+  });
+}
 
 // ===== 物理 =====
 function collide(){
@@ -463,8 +482,8 @@ function step(dt){
   if(MP.on&&!MP.host){clientStep(dt);return}
   const inp=MP.on?mpInput():input();
   MP.f=[Math.max(0,-inp.y),Math.max(0,inp.y),Math.max(0,-inp.x),Math.max(0,inp.x)];
-  fb[0].style.width=Math.max(0,-inp.y)*100+'%';fb[1].style.width=Math.max(0,inp.y)*100+'%';
-  fb[2].style.width=Math.max(0,-inp.x)*100+'%';fb[3].style.width=Math.max(0,inp.x)*100+'%';
+  bars4(Math.max(0,-inp.y),Math.max(0,inp.y),Math.max(0,-inp.x),Math.max(0,inp.x));
+  if(MP.on&&rowMode)barsRows(mpPfArr());
   if(MP.on&&MP.pz>0&&state==='play')return; // 人數不足暫停：球與計時都停住
   if(MP.on&&MP.cd>0&&state==='play'){MP.cd=Math.max(0,MP.cd-dt);return}
   if(state==='winning'){
@@ -635,14 +654,17 @@ $('sndList').addEventListener('change',e=>{const i=e.target.id||'';if(i.startsWi
 // ===== 多人連線（由 lobby.js 驅動：主機算物理，其他人只送輸入、看廣播） =====
 function mpInput(){
   const m=MP.apply?MP.apply(MP.dir,input()):input(),c=v=>Math.max(-1,Math.min(1,v));
+  MP.own=Math.min(1,Math.hypot(m.x,m.y));
   return {x:c(m.x+MP.oth.x),y:c(m.y+MP.oth.y)};
 }
 function mpPhase(){
   if(MP.pz>0&&state==='play')return 5;if(MP.cd>0)return 0;if(state==='win')return 4;if(state==='winning')return 3;if(fallAnim>0)return 2;return 1;
 }
+// 主機：每個人自己的出力（別人的由 lobby 算好放在 MP.pf，自己的在這裡補上）
+function mpPfArr(){return MP.pf.map((v,i)=>i===MP.meIdx?MP.own:v)}
 function mpSnap(){
   const r=v=>Math.round(v*1000)/1000;
-  return {x:r(ball.x),y:r(ball.y),s:r(ball.s),r:r((ball.rot||0)%(Math.PI*2)),ph:mpPhase(),fl:falls,k:hasKey?1:0,t:r(elapsed),cd:r(MP.cd),f:MP.f.map(r),pz:Math.ceil(MP.pz),np:MP.np,nt:MP.nt,wh:MP.wh};
+  return {x:r(ball.x),y:r(ball.y),s:r(ball.s),r:r((ball.rot||0)%(Math.PI*2)),ph:mpPhase(),fl:falls,k:hasKey?1:0,t:r(elapsed),cd:r(MP.cd),f:MP.f.map(r),pz:Math.ceil(MP.pz),np:MP.np,nt:MP.nt,wh:MP.wh,...(rowMode?{pf:mpPfArr().map(r)}:{})};
 }
 function mpWinUi(t,f){
   state='win';
@@ -667,7 +689,7 @@ function clientStep(dt){
   if(!MP.synced||Math.hypot(r.x-ball.x,r.y-ball.y)>2){ball.x=r.x;ball.y=r.y;MP.synced=true}
   else{const a=1-Math.exp(-dt*18);ball.x+=(r.x-ball.x)*a;ball.y+=(r.y-ball.y)*a}
   ball.s=r.s;ball.rot=r.r||0;
-  const f=r.f||[];[0,1,2,3].forEach(i=>{fb[i].style.width=(f[i]||0)*100+'%'});
+  const f=r.f||[];bars4(f[0]||0,f[1]||0,f[2]||0,f[3]||0);if(rowMode)barsRows(r.pf);
   $('falls').textContent=falls;
   if(r.ph!==MP.seen){
     if(r.ph===2){doShake(FALL_DUR,7);buzz([70,40,160]);sfx('fall')}
@@ -692,9 +714,9 @@ function mpBegin(o){
   ['startOv','winOv','setOv'].forEach(i=>{$(i).hidden=true});$('pzOv').hidden=true;
   $('leaveBtn').hidden=false;state='play';
 }
-function mpNames(a){[0,1,2,3].forEach(i=>{$('fn'+i).textContent=a&&a[i]!=null?a[i]:'玩家 '+DIRS[i][0]})}
+function mpNames(a){if(rowMode)return;[0,1,2,3].forEach(i=>{const e=$('fn'+i);if(e)e.textContent=a&&a[i]!=null?a[i]:'玩家 '+DIRS[i][0]})}
 function mpEnd(){
-  MP.on=false;MP.rem=null;MP.pz=0;mpNames(null);
+  MP.on=false;MP.rem=null;MP.pz=0;MP.pf=[];MP.meIdx=-1;if(rowMode)buildFour();mpNames(null);
   ['winOv','cdOv','pzOv'].forEach(i=>{$(i).hidden=true});
   $('againBtn').hidden=false;$('againBtn').textContent='再玩一次';$('nextBtn').hidden=false;$('lobbyBtn').hidden=true;$('winList').hidden=true;$('winMsg').textContent='';$('leaveBtn').hidden=true;
   state='menu';load(lvIdx);
@@ -705,6 +727,7 @@ requestAnimationFrame(loop);
 window.Game={enableGyro,showStart(){$('startOv').hidden=false},levels:LEVELS.map(l=>l.name),hooks:MP.hooks,
   mpBegin,mpEnd,mpNames,mpActive:()=>MP.on,mpOthers(x,y){MP.oth={x,y}},mpRemote(s){MP.rem=s},
   mpSetDir(d,t){MP.dir=d;MP.dirT=t},
+  mpRows,mpPf(a){MP.pf=a},
   mpPause(sec,np,nt){MP.pz=Math.max(0,sec);MP.np=np;MP.nt=nt},
   mpRes(list){MP.res=list||[]},
   askSound,sfx,toast,levelIndex:()=>lvIdx,

@@ -1,13 +1,17 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { assignDirs, applyDir, sumOthers, ownerNames, dirLetters, dirText, takeover, needPause, makeHbTracker, resultList } from './game-utils.js';
+import { assignDirs, dirArrows, applyDir, sumOthers, ownerNames, dirLetters, dirText, takeover, needPause, makeHbTracker, resultList } from './game-utils.js';
 
-test('assignDirs：1～4 人，5 人以上丟錯', () => {
+test('assignDirs：1～8 人，9 人以上丟錯', () => {
   assert.deepEqual(assignDirs(1), ['all']);
   assert.deepEqual(assignDirs(2), ['y', 'x']);
   assert.deepEqual(assignDirs(3), ['up', 'down', 'x']);
   assert.deepEqual(assignDirs(4), ['up', 'down', 'left', 'right']);
-  assert.throws(() => assignDirs(5));
+  assert.deepEqual(assignDirs(5), ['up', 'down', 'left', 'right', 'upright']);
+  assert.deepEqual(assignDirs(6), ['up', 'down', 'left', 'right', 'upright', 'downleft']);
+  assert.equal(assignDirs(8).length, 8);
+  assert.equal(new Set(assignDirs(8)).size, 8);
+  assert.throws(() => assignDirs(9));
 });
 
 test('applyDir：只保留負責的方向', () => {
@@ -147,4 +151,67 @@ test('resultList：依開局順序列出每個人負責的方向', () => {
   assert.deepEqual(resultList(['a', 'b'], roster, { a: 'up', b: 'x' }), [{ n: '主機', d: '上' }, { n: '小明', d: '左＋右' }]);
   assert.deepEqual(resultList(['b'], roster, { a: 'up', b: 'x', c: 'down' }), [{ n: '小明', d: '左＋右' }, { n: '主機', d: '上' }, { n: '玩家', d: '下' }]);
   assert.deepEqual(resultList(null, null, null), []);
+});
+
+const near = (a, b) => Math.abs(a - b) < 1e-9;
+
+test('applyDir：斜向只取投影分量，單軸傾斜＝0.707 的斜推', () => {
+  const r = applyDir('upright', { x: 1, y: 0 }); // 往右傾
+  assert.ok(near(r.x, Math.SQRT1_2) && near(r.y, -Math.SQRT1_2));
+  const u = applyDir('upright', { x: 0, y: -1 }); // 往上傾
+  assert.ok(near(u.x, Math.SQRT1_2) && near(u.y, -Math.SQRT1_2));
+  assert.deepEqual(applyDir('upright', { x: -1, y: 1 }), { x: 0, y: 0 }); // 反方向沒力
+  assert.deepEqual(applyDir('upright', { x: 1, y: -1 }), { x: 1, y: -1 }); // 順著斜線傾斜（已限制在 ±1）
+  assert.deepEqual(applyDir('downleft', { x: -1, y: 1 }), { x: -1, y: 1 });
+  assert.deepEqual(applyDir('upleft', { x: -1, y: -1 }), { x: -1, y: -1 });
+  assert.deepEqual(applyDir('downright', { x: 1, y: 1 }), { x: 1, y: 1 });
+  assert.deepEqual(applyDir('upright', { x: 1, y: 1 }), { x: 0, y: 0 }); // 垂直於斜線
+});
+
+test('applyDir：斜向加上上下左右（接替），以及握有四個方向就是全部', () => {
+  const r = applyDir('uA', { x: 1, y: -1 });
+  assert.deepEqual(r, { x: 1, y: -1 });
+  assert.deepEqual(applyDir('udlrABCD', { x: 0.3, y: -0.2 }), { x: 0.3, y: -0.2 });
+  assert.deepEqual(applyDir('udlrA', { x: 0.3, y: -0.2 }), { x: 0.3, y: -0.2 });
+});
+
+test('dirLetters／dirText／dirArrows：斜向', () => {
+  assert.equal(dirLetters('upright'), 'A');
+  assert.equal(dirLetters('downleft'), 'B');
+  assert.equal(dirLetters('upleft'), 'C');
+  assert.equal(dirLetters('downright'), 'D');
+  assert.equal(dirLetters('uA'), 'uA');
+  assert.equal(dirText('A'), '右上');
+  assert.equal(dirText('uA'), '上＋右上');
+  assert.equal(dirText('udlrA'), '全部方向');
+  assert.equal(dirArrows('u'), '↑');
+  assert.equal(dirArrows('A'), '↗');
+  assert.equal(dirArrows('uC'), '↑↖');
+  assert.equal(dirArrows('udlr'), '✥');
+  assert.equal(dirArrows(''), '—');
+});
+
+test('takeover：8 人，斜向的相反方位是對角', () => {
+  const o = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'];
+  const b = Object.fromEntries(o.map((u, i) => [u, assignDirs(8)[i]]));
+  const all = Object.fromEntries(o.map((u) => [u, true]));
+  assert.deepEqual(takeover(o, b, all), { a: 'u', b: 'd', c: 'l', d: 'r', e: 'A', f: 'B', g: 'C', h: 'D' });
+  const { e: _e, ...noE } = all; // 右上離線 → 左下接手
+  assert.equal(takeover(o, b, noE).f, 'AB');
+  const { f: _f, g: _g, ...noFG } = all; // 左下、左上離線：右上接左下、右下接左上
+  const t = takeover(o, b, noFG);
+  assert.equal(t.e, 'AB');
+  assert.equal(t.h, 'CD');
+});
+
+test('takeover：5 人，唯一的斜向走了，由先加入且方向最少的人接', () => {
+  const o = ['a', 'b', 'c', 'd', 'e'];
+  const b = Object.fromEntries(o.map((u, i) => [u, assignDirs(5)[i]]));
+  assert.deepEqual(takeover(o, b, { a: true, b: true, c: true, d: true }), { a: 'uA', b: 'd', c: 'l', d: 'r' });
+});
+
+test('sumOthers：斜向玩家加進合力', () => {
+  const players = { a: {}, b: {}, c: {} };
+  const assign = { a: 'up', b: 'down', c: 'upright' };
+  assert.deepEqual(sumOthers('a', players, { c: { x: 1, y: -1 } }, assign), { x: 1, y: -1 });
 });

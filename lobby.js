@@ -1,7 +1,7 @@
 // 大廳畫面：建立／加入房間、玩家名單。所有文字一律用 textContent，不用 innerHTML。
 import { sortPlayers, normCode, CODE_RE } from './room-utils.js';
 import * as Net from './net.js';
-import { assignDirs, applyDir, sumOthers, ownerNames, MAX_PLAY, dirLetters, dirText, takeover, needPause, makeHbTracker, resultList, PAUSE_SEC, STALE_MS } from './game-utils.js';
+import { assignDirs, applyDir, sumOthers, ownerNames, MAX_PLAY, dirLetters, dirText, takeover, needPause, makeHbTracker, resultList, dirArrows, PAUSE_SEC, STALE_MS } from './game-utils.js';
 
 const $ = (id) => document.getElementById(id);
 const ERR = {
@@ -150,10 +150,28 @@ function hostStep(room) {
   g.mpSetDir(mine, dirText(mine));
   const o = sumOthers(me, present, room.in, eff);
   g.mpOthers(o.x, o.y);
+  if (nt > 4) { // 每個人自己的出力（力量條每人一列用）；自己的由 index.html 補上
+    const ord = Object.keys(room.assign).sort();
+    g.mpPf(ord.map((u) => { if (u === me || !present[u]) return 0; const a = applyDir(eff[u], room.in && room.in[u]); return Math.min(1, Math.hypot(a.x, a.y)); }));
+  }
   showNames(room, eff);
 }
 
+// 5 人以上：每人一列（名字＋箭頭）；順序用 uid 排序，所有手機一致（球的 pf 也依這個順序）
+function showRows(room, eff) {
+  const me = Net.myUid(), ord = Object.keys(room.assign || {}).sort();
+  const rows = ord.map((u) => {
+    const base = dirLetters(room.assign[u]), cur = eff ? dirLetters(eff[u]) : base;
+    const name = u === me ? '你' : roster[u] || '玩家';
+    if (!cur) return { n: name + '（離線）', a: dirArrows(base) };
+    const extra = [...cur].some((c) => !base.includes(c));
+    return { n: name + (extra ? '（接替）' : ''), a: dirArrows(cur) };
+  });
+  window.Game.mpRows(rows, ord.indexOf(me));
+}
+
 function showNames(room, eff) {
+  if (Object.keys(room.assign || {}).length > 4) { showRows(room, eff); return; }
   const names = ownerNames(roster, room.assign, eff, Net.myUid());
   const sig = names.join('|');
   if (sig === namesSig) return;
