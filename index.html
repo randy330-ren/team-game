@@ -64,6 +64,20 @@ input.code{text-align:center;letter-spacing:.3em;font-weight:800;text-transform:
 .qr{display:grid;place-items:center;margin:10px 0 4px}
 .qr img{width:200px;height:200px;background:#fff;padding:8px;border-radius:12px;image-rendering:pixelated}
 #mpMsg{min-height:20px;margin:8px 0 0;color:var(--red);font-size:14px}
+#setOv,#sndOv{overflow:auto;touch-action:pan-y}
+#setOv .card,#sndOv .card{margin:auto}
+#sndOv{z-index:7}
+.sg{display:grid;grid-template-columns:1fr 1fr;gap:4px 10px;font-size:14px;margin:4px 0 8px}
+.sg label{display:flex;align-items:center;gap:8px;min-height:36px}
+.sg input,.row input[type=checkbox]{width:22px;height:22px;accent-color:var(--brass);flex:none}
+.pz{position:fixed;left:50%;top:18%;transform:translateX(-50%);z-index:4;background:#120b07ee;border:2px solid var(--brass);border-radius:14px;padding:10px 16px;text-align:center;pointer-events:none;max-width:90%;font-weight:800}
+.pz[hidden]{display:none}
+.pz small{display:block;color:var(--dim);font-weight:500;font-size:13px}
+.toast{position:fixed;left:50%;bottom:calc(max(10px,env(safe-area-inset-bottom)) + 150px);transform:translateX(-50%);z-index:6;background:#120b07ee;border-radius:12px;padding:8px 14px;font-size:14px;pointer-events:none;max-width:90%;text-align:center}
+.toast[hidden]{display:none}
+#winList{margin:6px 0 10px}
+#winMsg{min-height:0;margin:8px 0 0;color:var(--red);font-size:14px}
+
 </style>
 </head>
 <body>
@@ -97,7 +111,7 @@ input.code{text-align:center;letter-spacing:.3em;font-weight:800;text-transform:
   <div class="card">
     <div id="mpMenu">
       <h2>多人連線</h2>
-      <p>目前只有大廳：可以建立或加入房間、看到彼此，遊戲本身下一版開放。</p>
+      <p>建立或加入房間，主機按開始後大家一起玩（最多 4 人）。</p>
       <input class="txt" id="mpName" type="text" maxlength="12" placeholder="你的名字" autocomplete="off" aria-label="你的名字">
       <input class="txt code" id="mpNewCode" type="text" maxlength="4" placeholder="自訂房間碼（留空＝系統隨機）" autocomplete="off" autocapitalize="characters" aria-label="自訂房間碼">
       <button class="btn" id="mpCreate">建立房間</button>
@@ -128,19 +142,35 @@ input.code{text-align:center;letter-spacing:.3em;font-weight:800;text-transform:
 </div>
 
 <div class="cd" id="cdOv" hidden><span id="cdNum">3</span></div>
+<div class="pz" id="pzOv" hidden role="status"><span id="pzT"></span><small id="pzS"></small></div>
+<div class="toast" id="toast" hidden role="status"></div>
+
+<div class="ov" id="sndOv" hidden>
+  <div class="card">
+    <h2>要開啟音效嗎？</h2>
+    <p>撞牆、掉洞、拿鑰匙、倒數、過關等聲音。之後可以在設定裡逐項開關。</p>
+    <button class="btn" id="sndOn">開啟音效</button>
+    <button class="btn alt" id="sndOff">不要音效</button>
+  </div>
+</div>
 
 <div class="ov" id="winOv" hidden>
   <div class="card">
     <h2 id="winTitle">過關！</h2>
     <p id="winText"></p>
+    <ul class="plist" id="winList" hidden></ul>
     <button class="btn" id="nextBtn">下一關</button>
     <button class="btn alt" id="againBtn">再玩一次</button>
+    <button class="btn alt" id="lobbyBtn" hidden>回大廳</button>
+    <p id="winMsg" role="status"></p>
   </div>
 </div>
 
 <div class="ov" id="setOv" hidden>
   <div class="card">
     <h2>設定</h2>
+    <div class="row"><span>音效</span><input type="checkbox" id="sndAll" aria-label="音效總開關"></div>
+    <div class="sg" id="sndList"></div>
     <div class="row"><span>靈敏度（最大角度）</span><b id="sensV"></b></div>
     <input type="range" id="sens" min="8" max="40" step="1">
     <div class="row"><span>死區</span><b id="deadV"></b></div>
@@ -294,8 +324,9 @@ const cv=$('cv'),ctx=cv.getContext('2d');
 const R=0.32,ACC=14,FRIC=1.6,FRIC_ICE=0.35,VMAX=9,REST=0.35,HOLE=0.2,FALL_DUR=0.5,WIN_DUR=0.7;
 
 // ===== 設定（存在瀏覽器） =====
-let cfg={sens:22,dead:2,vib:true};
-try{Object.assign(cfg,JSON.parse(localStorage.getItem('maze-cfg')||'{}'))}catch(e){}
+const SND_DEF={on:true,wall:true,fall:true,key:true,cd:true,win:true,join:true};
+let cfg={sens:22,dead:2,vib:true,snd:{...SND_DEF}};
+try{const o=JSON.parse(localStorage.getItem('maze-cfg')||'{}');Object.assign(cfg,o);cfg.snd={...SND_DEF,...(o.snd&&typeof o.snd==='object'?o.snd:{})}}catch(e){}
 const saveCfg=()=>{try{localStorage.setItem('maze-cfg',JSON.stringify(cfg))}catch(e){}};
 
 // ===== 狀態 =====
@@ -303,8 +334,41 @@ let L,grid,W,H,start,ball,hasKey,falls,t0,elapsed,state='menu',fallAnim=0,lvIdx=
 let DPR=1,fallFrom,fallTo,winAnim=0,winFrom,goal,ringT=0,shake=0,shakeDur=0.4,shakeAmp=6;
 const buzz=p=>{if(cfg.vib&&navigator.vibrate){try{navigator.vibrate(p)}catch(e){}}};
 const doShake=(d,a)=>{shake=d;shakeDur=d;shakeAmp=a};
-const MP={on:false,host:false,dir:'all',apply:null,oth:{x:0,y:0},cd:0,rem:null,seen:-1,synced:false,pubT:0,sent:{x:9,y:9},sentT:0,f:[0,0,0,0],hooks:{}};
-const MP_LBL={all:'全部方向',y:'上＋下',x:'左＋右',up:'上',down:'下',left:'左',right:'右'};
+// ===== 音效（WebAudio 合成，不用音檔；每項可在設定開關） =====
+const SFX_KEYS=[['wall','撞牆'],['fall','掉洞'],['key','拿鑰匙'],['cd','倒數'],['win','過關'],['join','玩家加入／離線']];
+let AC=null,sndAsked=false,sndThen=null;const lastSfx={};
+function audioUnlock(){try{AC=AC||new(window.AudioContext||window.webkitAudioContext)();if(AC.state==='suspended')AC.resume()}catch(e){AC=null}}
+function tone(f0,f1,dur,type,vol,delay){
+  const t=AC.currentTime+(delay||0),o=AC.createOscillator(),g=AC.createGain();
+  o.type=type;o.frequency.setValueAtTime(f0,t);if(f1!==f0)o.frequency.exponentialRampToValueAtTime(f1,t+dur);
+  g.gain.setValueAtTime(0.0001,t);g.gain.exponentialRampToValueAtTime(vol,t+0.01);g.gain.exponentialRampToValueAtTime(0.0001,t+dur);
+  o.connect(g);g.connect(AC.destination);o.start(t);o.stop(t+dur+0.03);
+}
+// s：撞牆＝力道；倒數 1＝滴、2＝開始；加入 1＝加入、-1＝離線
+function sfx(name,s){
+  if(!AC||!cfg.snd.on||!cfg.snd[name])return;
+  const now=performance.now();if(now-(lastSfx[name]||0)<70)return;lastSfx[name]=now;
+  try{
+    if(name==='wall')tone(220,110,0.07,'triangle',Math.min(0.3,0.06+(s||3)*0.03));
+    else if(name==='fall')tone(520,70,0.45,'sine',0.25);
+    else if(name==='key'){tone(880,880,0.1,'square',0.07);tone(1320,1320,0.16,'square',0.07,0.09)}
+    else if(name==='cd'){s===2?tone(990,990,0.28,'sine',0.25):tone(660,660,0.12,'sine',0.2)}
+    else if(name==='win')[523,659,784,1047].forEach((f,i)=>tone(f,f,0.16,'sine',0.2,i*0.12));
+    else if(name==='join'){s<0?tone(900,500,0.15,'sine',0.18):tone(600,900,0.12,'sine',0.18)}
+  }catch(e){}
+}
+function askSound(then){
+  if(sndAsked){then();return}
+  sndThen=then;$('sndOn').className='btn'+(cfg.snd.on?'':' alt');$('sndOff').className='btn'+(cfg.snd.on?' alt':'');$('sndOv').hidden=false;
+}
+function sndChoose(on){
+  cfg.snd.on=on;saveCfg();sndAsked=true;if(on)audioUnlock();$('sndOv').hidden=true;
+  const f=sndThen;sndThen=null;if(f)f();
+}
+let toastT=0;
+function toast(t){const e=$('toast');e.textContent=String(t||'');e.hidden=false;clearTimeout(toastT);toastT=setTimeout(()=>{e.hidden=true},2500)}
+
+const MP={on:false,host:false,dir:'udlr',dirT:'全部方向',apply:null,oth:{x:0,y:0},cd:0,rem:null,seen:-1,synced:false,pubT:0,sent:{x:9,y:9},sentT:0,f:[0,0,0,0],pz:0,np:0,nt:0,wh:0,whSeen:null,kSeen:null,cdN:0,res:[],hooks:{}};
 
 function load(i){
   lvIdx=i;L=LEVELS[i];grid=L.map.map(r=>r.split(''));H=grid.length;W=grid[0].length;
@@ -336,6 +400,7 @@ function onOri(e){
   gyroSeen=true;raw.b=e.beta;raw.g=e.gamma;
 }
 async function enableGyro(){
+  if(gyroOn)return true;
   try{
     if(typeof DeviceOrientationEvent!=='undefined'&&typeof DeviceOrientationEvent.requestPermission==='function'){
       const r=await DeviceOrientationEvent.requestPermission();
@@ -400,6 +465,7 @@ function step(dt){
   MP.f=[Math.max(0,-inp.y),Math.max(0,inp.y),Math.max(0,-inp.x),Math.max(0,inp.x)];
   fb[0].style.width=Math.max(0,-inp.y)*100+'%';fb[1].style.width=Math.max(0,inp.y)*100+'%';
   fb[2].style.width=Math.max(0,-inp.x)*100+'%';fb[3].style.width=Math.max(0,inp.x)*100+'%';
+  if(MP.on&&MP.pz>0&&state==='play')return; // 人數不足暫停：球與計時都停住
   if(MP.on&&MP.cd>0&&state==='play'){MP.cd=Math.max(0,MP.cd-dt);return}
   if(state==='winning'){
     winAnim-=dt;const t=1-Math.max(0,winAnim)/WIN_DUR,e=t*t*(3-2*t);
@@ -425,19 +491,19 @@ function step(dt){
     const sp=Math.hypot(ball.vx,ball.vy);if(sp>VMAX){ball.vx*=VMAX/sp;ball.vy*=VMAX/sp}
     ball.x+=ball.vx*h;ball.y+=ball.vy*h;
     const hit=collide();
-    if(hit>2.5&&cfg.vib&&navigator.vibrate&&performance.now()-lastBuzz>120){navigator.vibrate(Math.min(40,hit*5));lastBuzz=performance.now()}
+    if(hit>2.5&&performance.now()-lastBuzz>120){lastBuzz=performance.now();if(cfg.vib&&navigator.vibrate)navigator.vibrate(Math.min(40,hit*5));sfx('wall',hit);MP.wh=(MP.wh+1)%99999999}
   }
   const cx=Math.floor(ball.x),cy=Math.floor(ball.y),c=cell(cx,cy),dc=Math.hypot(ball.x-cx-.5,ball.y-cy-.5);
   if(c==='O'&&dc<HOLE){
     fallAnim=FALL_DUR;fallFrom={x:ball.x,y:ball.y};fallTo={x:cx+.5,y:cy+.5};ball.vx=ball.vy=0;
-    falls++;$('falls').textContent=falls;doShake(FALL_DUR,7);buzz([70,40,160]);
+    falls++;$('falls').textContent=falls;doShake(FALL_DUR,7);buzz([70,40,160]);sfx('fall');
   }
-  if(c==='K'&&!hasKey&&dc<0.5){hasKey=true;if(cfg.vib&&navigator.vibrate)navigator.vibrate(30)}
+  if(c==='K'&&!hasKey&&dc<0.5){hasKey=true;if(cfg.vib&&navigator.vibrate)navigator.vibrate(30);sfx('key')}
   if(c==='G'&&dc<0.4)startWin();
 }
 
 function startWin(){
-  state='winning';winAnim=WIN_DUR;winFrom={x:ball.x,y:ball.y};ball.vx=ball.vy=0;ringT=0.001;
+  state='winning';winAnim=WIN_DUR;winFrom={x:ball.x,y:ball.y};ball.vx=ball.vy=0;ringT=0.001;sfx('win');
 }
 function win(){
   state='win';
@@ -528,7 +594,7 @@ function loop(now){
   draw();
   if(state==='play')$('time').textContent=elapsed.toFixed(1);
   const srcTxt=gyroOn&&gyroSeen?'輸入：陀螺儀（也可同時用搖桿）':gyroOn?'等待陀螺儀資料…（需 HTTPS，若沒反應請用搖桿）':'輸入：觸控搖桿／方向鍵';
-  $('src').textContent=MP.on?'你負責：'+(MP_LBL[MP.dir]||'')+'　'+srcTxt:srcTxt;
+  $('src').textContent=MP.on?'你負責：'+MP.dirT+'　'+srcTxt:srcTxt;
   requestAnimationFrame(loop);
 }
 
@@ -539,12 +605,14 @@ function renderLvBtns(){
 $('lvBtns').addEventListener('click',e=>{if(MP.on)return;const b=e.target.closest('button');if(!b)return;load(+b.dataset.i);$('setOv').hidden=true;state='play'});
 $('startBtn').addEventListener('click',async()=>{
   const ok=await enableGyro();
-  $('startOv').hidden=true;state='play';
-  if(!ok)$('src').textContent='陀螺儀未啟用，改用搖桿';
+  askSound(()=>{$('startOv').hidden=true;state='play';if(!ok)$('src').textContent='陀螺儀未啟用，改用搖桿'});
 });
-$('noGyro').addEventListener('click',()=>{$('startOv').hidden=true;state='play'});
-$('nextBtn').addEventListener('click',()=>{if(MP.on){if(MP.hooks.toLobby)MP.hooks.toLobby();return}$('winOv').hidden=true;load((lvIdx+1)%LEVELS.length);state='play'});
-$('againBtn').addEventListener('click',()=>{$('winOv').hidden=true;load(lvIdx);state='play'});
+$('noGyro').addEventListener('click',()=>askSound(()=>{$('startOv').hidden=true;state='play'}));
+$('nextBtn').addEventListener('click',()=>{if(MP.on){if(MP.hooks.next)MP.hooks.next();return}$('winOv').hidden=true;load((lvIdx+1)%LEVELS.length);state='play'});
+$('againBtn').addEventListener('click',()=>{if(MP.on){if(MP.hooks.again)MP.hooks.again();return}$('winOv').hidden=true;load(lvIdx);state='play'});
+$('lobbyBtn').addEventListener('click',()=>{if(MP.on&&MP.hooks.toLobby)MP.hooks.toLobby()});
+$('sndOn').addEventListener('click',()=>sndChoose(true));
+$('sndOff').addEventListener('click',()=>sndChoose(false));
 let prev='menu';
 $('leaveBtn').addEventListener('click',()=>{$('setOv').hidden=true;if(MP.hooks.leave)MP.hooks.leave()});
 $('setBtn').addEventListener('click',()=>{prev=state;if(state==='play'&&!MP.on)state='pause';syncSet();$('setOv').hidden=false});
@@ -553,12 +621,16 @@ $('calBtn').addEventListener('click',async()=>{if(!gyroOn)await enableGyro();bas
 function syncSet(){
   $('sens').value=cfg.sens;$('sensV').textContent=cfg.sens+'°';
   $('dead').value=cfg.dead;$('deadV').textContent=cfg.dead+'°';
-  $('vib').checked=cfg.vib;
+  $('vib').checked=cfg.vib;$('sndAll').checked=cfg.snd.on;
+  SFX_KEYS.forEach(([k])=>{const c=$('snd_'+k);if(c){c.checked=cfg.snd[k];c.disabled=!cfg.snd.on}});
   $('sensorInfo').textContent=gyroSeen?`陀螺儀：前後 ${(raw.b-base.b).toFixed(0)}°，左右 ${(raw.g-base.g).toFixed(0)}°`:'尚未收到陀螺儀資料。';
 }
 $('sens').addEventListener('input',e=>{cfg.sens=+e.target.value;cfg.dead=Math.min(cfg.dead,cfg.sens-2);syncSet();saveCfg()});
 $('dead').addEventListener('input',e=>{cfg.dead=Math.min(+e.target.value,cfg.sens-2);syncSet();saveCfg()});
 $('vib').addEventListener('change',e=>{cfg.vib=e.target.checked;saveCfg()});
+$('sndList').innerHTML=SFX_KEYS.map(([k,n])=>`<label><input type="checkbox" id="snd_${k}">${n}</label>`).join('');
+$('sndAll').addEventListener('change',e=>{cfg.snd.on=e.target.checked;if(cfg.snd.on)audioUnlock();saveCfg();syncSet()});
+$('sndList').addEventListener('change',e=>{const i=e.target.id||'';if(i.startsWith('snd_')){cfg.snd[i.slice(4)]=e.target.checked;saveCfg();if(e.target.checked){audioUnlock();sfx(i.slice(4),i==='snd_cd'?1:3)}}});
 
 // ===== 多人連線（由 lobby.js 驅動：主機算物理，其他人只送輸入、看廣播） =====
 function mpInput(){
@@ -566,23 +638,31 @@ function mpInput(){
   return {x:c(m.x+MP.oth.x),y:c(m.y+MP.oth.y)};
 }
 function mpPhase(){
-  if(MP.cd>0)return 0;if(state==='win')return 4;if(state==='winning')return 3;if(fallAnim>0)return 2;return 1;
+  if(MP.pz>0&&state==='play')return 5;if(MP.cd>0)return 0;if(state==='win')return 4;if(state==='winning')return 3;if(fallAnim>0)return 2;return 1;
 }
 function mpSnap(){
   const r=v=>Math.round(v*1000)/1000;
-  return {x:r(ball.x),y:r(ball.y),s:r(ball.s),r:r((ball.rot||0)%(Math.PI*2)),ph:mpPhase(),fl:falls,k:hasKey?1:0,t:r(elapsed),cd:r(MP.cd),f:MP.f.map(r)};
+  return {x:r(ball.x),y:r(ball.y),s:r(ball.s),r:r((ball.rot||0)%(Math.PI*2)),ph:mpPhase(),fl:falls,k:hasKey?1:0,t:r(elapsed),cd:r(MP.cd),f:MP.f.map(r),pz:Math.ceil(MP.pz),np:MP.np,nt:MP.nt,wh:MP.wh};
 }
 function mpWinUi(t,f){
   state='win';
   $('winTitle').textContent='過關！';
-  $('winText').textContent=`用時 ${t.toFixed(1)} 秒，掉洞 ${f} 次。`+(MP.host?'':'等主機回到大廳。');
-  $('againBtn').hidden=true;$('nextBtn').hidden=!MP.host;$('nextBtn').textContent='回大廳';
+  $('winText').textContent=`用時 ${t.toFixed(1)} 秒　掉洞 ${f} 次　${MP.res.length||1} 人合作`;
+  const ul=$('winList');ul.textContent='';
+  MP.res.forEach(p=>{const li=document.createElement('li'),n=document.createElement('span'),d=document.createElement('em');n.textContent=p.n;d.textContent=p.d;li.append(n,d);ul.appendChild(li)});
+  ul.hidden=!MP.res.length;
+  const last=lvIdx===LEVELS.length-1;
+  $('againBtn').hidden=!MP.host;$('againBtn').textContent='重玩這關';
+  $('nextBtn').hidden=!MP.host;$('nextBtn').textContent=last?'回到第 1 關':'下一關';
+  $('lobbyBtn').hidden=!MP.host;$('winMsg').textContent=MP.host?'':'等主機選擇下一步…';
   $('winOv').hidden=false;
 }
 function clientStep(dt){
   const raw=input(),q=v=>Math.round(v*20)/20,x=q(raw.x),y=q(raw.y),now=performance.now();
   if(state==='play'&&MP.hooks.input&&(x!==MP.sent.x||y!==MP.sent.y)&&now-MP.sentT>=66){MP.sent={x,y};MP.sentT=now;MP.hooks.input(x,y)}
   const r=MP.rem;if(!r||state==='win')return;
+  if(MP.kSeen!==null&&r.k&&!MP.kSeen)sfx('key');MP.kSeen=r.k?1:0;
+  if(MP.whSeen!==null&&r.wh!==MP.whSeen&&r.wh!=null){sfx('wall',4);if(cfg.vib&&navigator.vibrate)navigator.vibrate(20)}MP.whSeen=r.wh==null?null:r.wh;
   hasKey=!!r.k;elapsed=r.t||0;falls=r.fl||0;
   if(!MP.synced||Math.hypot(r.x-ball.x,r.y-ball.y)>2){ball.x=r.x;ball.y=r.y;MP.synced=true}
   else{const a=1-Math.exp(-dt*18);ball.x+=(r.x-ball.x)*a;ball.y+=(r.y-ball.y)*a}
@@ -590,8 +670,8 @@ function clientStep(dt){
   const f=r.f||[];[0,1,2,3].forEach(i=>{fb[i].style.width=(f[i]||0)*100+'%'});
   $('falls').textContent=falls;
   if(r.ph!==MP.seen){
-    if(r.ph===2){doShake(FALL_DUR,7);buzz([70,40,160])}
-    if(r.ph===3){ringT=0.001}
+    if(r.ph===2){doShake(FALL_DUR,7);buzz([70,40,160]);sfx('fall')}
+    if(r.ph===3){ringT=0.001;sfx('win')}
     if(r.ph===4){doShake(0.3,5);buzz([40,40,40,40,160]);mpWinUi(elapsed,falls)}
     MP.seen=r.ph;
   }
@@ -599,18 +679,24 @@ function clientStep(dt){
 function mpCountdownUi(){
   const v=MP.on?(MP.host?MP.cd:(MP.rem?MP.rem.cd:1)):0,show=v>0&&state==='play';
   $('cdOv').hidden=!show;if(show)$('cdNum').textContent=MP.on&&!MP.host&&!MP.rem?'…':Math.ceil(v);
+  const n=show&&(MP.host||MP.rem)?Math.ceil(v):0;
+  if(MP.on&&n!==MP.cdN){if(n>0)sfx('cd',1);else if(MP.cdN>0)sfx('cd',2);MP.cdN=n}
+  // 人數不足暫停的提示
+  const p=MP.on&&state==='play'?(MP.host?{pz:MP.pz,np:MP.np,nt:MP.nt}:(MP.rem&&MP.rem.ph===5?MP.rem:null)):null,on=!!(p&&p.pz>0);
+  $('pzOv').hidden=!on;
+  if(on){$('pzT').textContent=`有人斷線了，等待重新連線… ${Math.ceil(p.pz)} 秒`;$('pzS').textContent=`目前 ${p.np||0} / ${p.nt||0} 人，人數過半就繼續；時間到會直接繼續`}
 }
 function mpBegin(o){
-  Object.assign(MP,{on:true,host:!!o.host,dir:o.dir||'all',apply:o.apply||null,oth:{x:0,y:0},cd:3,rem:null,seen:-1,synced:false,pubT:0,sent:{x:9,y:9},sentT:0,f:[0,0,0,0]});
+  Object.assign(MP,{on:true,host:!!o.host,dir:o.dir||'udlr',dirT:o.dirT||'全部方向',apply:o.apply||null,oth:{x:0,y:0},cd:3,rem:null,seen:-1,synced:false,pubT:0,sent:{x:9,y:9},sentT:0,f:[0,0,0,0],pz:0,np:0,nt:0,wh:0,whSeen:null,kSeen:null,cdN:0,res:o.res||[]});
   load(o.level);
-  ['startOv','winOv','setOv'].forEach(i=>{$(i).hidden=true});
+  ['startOv','winOv','setOv'].forEach(i=>{$(i).hidden=true});$('pzOv').hidden=true;
   $('leaveBtn').hidden=false;state='play';
 }
 function mpNames(a){[0,1,2,3].forEach(i=>{$('fn'+i).textContent=a&&a[i]!=null?a[i]:'玩家 '+DIRS[i][0]})}
 function mpEnd(){
-  MP.on=false;MP.rem=null;mpNames(null);
-  ['winOv','cdOv'].forEach(i=>{$(i).hidden=true});
-  $('againBtn').hidden=false;$('nextBtn').hidden=false;$('leaveBtn').hidden=true;
+  MP.on=false;MP.rem=null;MP.pz=0;mpNames(null);
+  ['winOv','cdOv','pzOv'].forEach(i=>{$(i).hidden=true});
+  $('againBtn').hidden=false;$('againBtn').textContent='再玩一次';$('nextBtn').hidden=false;$('lobbyBtn').hidden=true;$('winList').hidden=true;$('winMsg').textContent='';$('leaveBtn').hidden=true;
   state='menu';load(lvIdx);
 }
 
@@ -618,6 +704,10 @@ load(0);
 requestAnimationFrame(loop);
 window.Game={enableGyro,showStart(){$('startOv').hidden=false},levels:LEVELS.map(l=>l.name),hooks:MP.hooks,
   mpBegin,mpEnd,mpNames,mpActive:()=>MP.on,mpOthers(x,y){MP.oth={x,y}},mpRemote(s){MP.rem=s},
+  mpSetDir(d,t){MP.dir=d;MP.dirT=t},
+  mpPause(sec,np,nt){MP.pz=Math.max(0,sec);MP.np=np;MP.nt=nt},
+  mpRes(list){MP.res=list||[]},
+  askSound,sfx,toast,levelIndex:()=>lvIdx,
   mpShowEnd(){if(MP.on&&state!=='win'){const r=MP.rem;mpWinUi(r&&r.t!=null?r.t:elapsed,r&&r.fl!=null?r.fl:falls)}}};
 }
 </script>

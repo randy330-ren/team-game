@@ -126,3 +126,63 @@ test('大廳狀態不能寫輸入；輸入與球都不能被其他人覆蓋整�
   await seed(playing());
   await assertFails(set(ref(db('b'), `rooms/${R}`), playing()));
 });
+
+// ===== 連線遊玩 PR 3A：接替、心跳、重新加入、重玩 =====
+const dropped = (extra = {}) => playing({ players: { a: { name: '主機', joinedAt: now() } }, ...extra }); // b 斷線被移出名單
+
+test('接替分配 eff：只有主機能寫，格式限方向字母', async () => {
+  await seed(playing());
+  await assertSucceeds(set(ref(db('a'), `rooms/${R}/eff`), { a: 'ud' }));
+  await assertSucceeds(set(ref(db('a'), `rooms/${R}/eff`), { a: 'ul', b: 'dr' }));
+  await assertFails(set(ref(db('b'), `rooms/${R}/eff`), { b: 'udlr' }));
+  await assertFails(set(ref(db('a'), `rooms/${R}/eff`), { a: 'up' }));
+  await assertFails(set(ref(db('a'), `rooms/${R}/eff`), { a: 'udlrx' }));
+  await assertFails(set(ref(db('a'), `rooms/${R}/eff`), { a: '' }));
+});
+
+test('心跳 hb：只能寫自己的、必須在名單內且遊戲中、必須是數字', async () => {
+  await seed(playing());
+  await assertSucceeds(set(ref(db('b'), `rooms/${R}/hb/b`), now()));
+  await assertFails(set(ref(db('b'), `rooms/${R}/hb/a`), now()));
+  await assertFails(set(ref(db('b'), `rooms/${R}/hb/b`), 'x'));
+  await assertFails(set(ref(db('stranger'), `rooms/${R}/hb/stranger`), now()));
+  await assertSucceeds(remove(ref(db('b'), `rooms/${R}/hb/b`)));
+  await seed(dropped());
+  await assertFails(set(ref(db('b'), `rooms/${R}/hb/b`), now())); // 已被移出名單
+  await seed(room('a', { players: { a: { name: '主機', joinedAt: now() }, b: { name: '小明', joinedAt: now() } } }));
+  await assertFails(set(ref(db('b'), `rooms/${R}/hb/b`), now())); // 大廳不能寫
+});
+
+test('遊戲中斷線的人可用原本的位置回來；沒在開局名單內的人不行', async () => {
+  await seed(dropped());
+  await assertSucceeds(set(ref(db('b'), `rooms/${R}/players/b`), { name: '小明', joinedAt: now() }));
+  await seed(dropped());
+  await assertFails(set(ref(db('stranger'), `rooms/${R}/players/stranger`), { name: '路人', joinedAt: now() }));
+  await assertFails(set(ref(db('b'), `rooms/${R}/players/c`), { name: '冒名', joinedAt: now() }));
+  await seed(dropped({ state: 'ended' }));
+  await assertSucceeds(set(ref(db('b'), `rooms/${R}/players/b`), { name: '小明', joinedAt: now() }));
+  await assertFails(set(ref(db('stranger'), `rooms/${R}/players/stranger`), { name: '路人', joinedAt: now() }));
+});
+
+test('回大廳後（assign 被清掉）不能再用舊身分插隊進遊戲', async () => {
+  await seed(room('a', { state: 'playing', players: { a: { name: '主機', joinedAt: now() } } })); // 沒有 assign
+  await assertFails(set(ref(db('b'), `rooms/${R}/players/b`), { name: '小明', joinedAt: now() }));
+});
+
+test('暫停與事件欄位：只有主機能寫，範圍被檢查', async () => {
+  await seed(playing());
+  await assertSucceeds(set(ref(db('a'), `rooms/${R}/ball`), { ...ball, ph: 5, pz: 42, np: 1, nt: 4, wh: 7 }));
+  await assertFails(set(ref(db('b'), `rooms/${R}/ball`), { ...ball, ph: 5 }));
+  await assertFails(set(ref(db('a'), `rooms/${R}/ball`), { ...ball, ph: 6 }));
+  await assertFails(set(ref(db('a'), `rooms/${R}/ball`), { ...ball, pz: 100 }));
+  await assertFails(set(ref(db('a'), `rooms/${R}/ball`), { ...ball, np: 13 }));
+  await assertFails(set(ref(db('a'), `rooms/${R}/ball`), { ...ball, wh: -1 }));
+});
+
+test('重玩／下一關：主機一次寫入新一輪（rd、assign、清掉 in／ball／eff／hb）；非主機不行', async () => {
+  await seed(playing({ state: 'ended', rd: 1, eff: { a: 'u' }, hb: { b: now() }, in: { b: { x: 0, y: 0 } }, ball }));
+  await assertFails(update(ref(db('b'), `rooms/${R}`), { state: 'playing', rd: 2 }));
+  await assertSucceeds(update(ref(db('a'), `rooms/${R}`), { state: 'playing', level: 4, assign: { a: 'y', b: 'x' }, rd: 2, in: null, ball: null, eff: null, hb: null }));
+  await assertFails(update(ref(db('a'), `rooms/${R}`), { rd: -1 }));
+  await assertFails(update(ref(db('a'), `rooms/${R}`), { rd: 1e6 }));
+});

@@ -4,6 +4,7 @@ import { getAuth, signInAnonymously, onAuthStateChanged } from 'https://www.gsta
 import { getDatabase, ref, get, set, update, remove, onValue, onDisconnect, serverTimestamp } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-database.js';
 import { firebaseConfig } from './firebase-config.js';
 import { makeCode, normCode, cleanName, CODE_RE, MAX_PLAYERS } from './room-utils.js';
+import { HB_MS } from './game-utils.js';
 
 let app, auth, db, uid = null;
 let cur = null; // { code, isHost, unsub, unConn }
@@ -37,8 +38,10 @@ function keepAlive(code, name, isHost) {
         await onDisconnect(meRef(code)).remove();
         const snap = await get(meRef(code));
         if (!snap.exists()) {
+          // 大廳可補回；遊戲中只有開局名單內的人（assign 有他）能回來原位
           const room = await get(roomRef(code));
-          if (room.exists() && room.val().state === 'lobby') await set(meRef(code), { name, joinedAt: serverTimestamp() });
+          const r = room.exists() ? room.val() : null;
+          if (r && (r.state === 'lobby' || (r.assign && r.assign[uid]))) await set(meRef(code), { name, joinedAt: serverTimestamp() });
         }
       }
     } catch (e) { /* 下次連線再試 */ }
@@ -84,7 +87,7 @@ export async function joinRoom(rawCode, rawName) {
   const snap = await get(roomRef(code));
   if (!snap.exists()) throw new Error('no_room');
   const r = snap.val();
-  if (r.state !== 'lobby' && !(r.players && r.players[uid])) throw new Error('started');
+  if (r.state !== 'lobby' && !(r.players && r.players[uid]) && !(r.assign && r.assign[uid])) throw new Error('started');
   if (Object.keys(r.players || {}).length >= MAX_PLAYERS && !(r.players && r.players[uid])) throw new Error('full');
   await set(meRef(code), { name, joinedAt: serverTimestamp() });
   await onDisconnect(meRef(code)).remove();
@@ -108,14 +111,27 @@ export function sendInput(x, y) { return cur ? set(ref(db, `rooms/${cur.code}/in
 // 主機：廣播球的狀態
 export function setBall(snap) { return cur ? set(ref(db, `rooms/${cur.code}/ball`), snap) : Promise.resolve(); }
 
+// 心跳：遊戲中每 2 秒寫一次自己的時間，主機看「值有沒有在變」判斷誰斷線（不需要時鐘一致）
+export function startHeartbeat() {
+  if (!cur || cur.isHost || cur.hb) return;
+  const code = cur.code;
+  const beat = () => { if (cur && cur.code === code) set(ref(db, `rooms/${code}/hb/${uid}`), Date.now()).catch(() => {}); };
+  beat();
+  cur.hb = setInterval(beat, HB_MS);
+}
+export function stopHeartbeat() {
+  if (cur && cur.hb) { clearInterval(cur.hb); cur.hb = null; }
+}
+
 export async function leaveRoom() {
   if (!cur) return;
   const c = cur;
+  stopHeartbeat();
   cur = null;
   if (c.unsub) c.unsub();
   if (c.unConn) c.unConn();
   try {
-    if (!c.isHost) await remove(ref(db, `rooms/${c.code}/in/${uid}`)).catch(() => {});
+    if (!c.isHost) { await remove(ref(db, `rooms/${c.code}/in/${uid}`)).catch(() => {}); await remove(ref(db, `rooms/${c.code}/hb/${uid}`)).catch(() => {}); }
     if (c.isHost) { await onDisconnect(roomRef(c.code)).cancel(); await remove(roomRef(c.code)); }
     else { await onDisconnect(meRef(c.code)).cancel(); await remove(meRef(c.code)); }
   } catch (e) { /* 離線時由 onDisconnect 處理 */ }

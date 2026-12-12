@@ -11,21 +11,23 @@
         "state": { ".validate": "newData.isString() && (newData.val() === 'lobby' || newData.val() === 'playing' || newData.val() === 'ended')" },
         "level": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 99" },
         "createdAt": { ".validate": "newData.isNumber() && newData.val() <= now" },
-        "assign": {
-          "$uid": { ".validate": "newData.isString() && (newData.val() === 'all' || newData.val() === 'x' || newData.val() === 'y' || newData.val() === 'up' || newData.val() === 'down' || newData.val() === 'left' || newData.val() === 'right')" }
-        },
+        "assign": { "$uid": { ".validate": "newData.isString() && (newData.val() === 'all' || newData.val() === 'x' || newData.val() === 'y' || newData.val() === 'up' || newData.val() === 'down' || newData.val() === 'left' || newData.val() === 'right')" } },
         "ball": {
           ".validate": "newData.hasChildren(['x', 'y', 's', 'ph'])",
           "x": { ".validate": "newData.isNumber() && newData.val() >= -5 && newData.val() <= 40" },
           "y": { ".validate": "newData.isNumber() && newData.val() >= -5 && newData.val() <= 40" },
           "s": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 1" },
           "r": { ".validate": "newData.isNumber() && newData.val() >= -10 && newData.val() <= 10" },
-          "ph": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 4" },
+          "ph": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 5" },
           "fl": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 99999" },
           "k": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 1" },
           "t": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 99999" },
           "cd": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 5" },
           "f": { "$i": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 1" } },
+          "pz": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 99" },
+          "np": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 12" },
+          "nt": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 12" },
+          "wh": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 99999999" },
           "$other": { ".validate": false }
         },
         "in": {
@@ -39,12 +41,17 @@
         },
         "players": {
           "$uid": {
-            ".write": "auth != null && $uid === auth.uid && root.child('rooms').child($room).child('host').exists() && (data.exists() || (root.child('rooms').child($room).child('state').val() === 'lobby'))",
+            ".write": "auth != null && $uid === auth.uid && root.child('rooms').child($room).child('host').exists() && (data.exists() || root.child('rooms').child($room).child('state').val() === 'lobby' || ((root.child('rooms').child($room).child('state').val() === 'playing' || root.child('rooms').child($room).child('state').val() === 'ended') && root.child('rooms').child($room).child('assign').child(auth.uid).exists()))",
             ".validate": "newData.hasChildren(['name', 'joinedAt'])",
             "name": { ".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 12" },
             "joinedAt": { ".validate": "newData.isNumber() && newData.val() <= now" },
             "$other": { ".validate": false }
           }
+        },
+        "rd": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 99999" },
+        "eff": { "$uid": { ".validate": "newData.isString() && newData.val().matches(/^[udlr]{1,4}$/)" } },
+        "hb": {
+          "$uid": { ".write": "auth != null && $uid === auth.uid && root.child('rooms').child($room).child('players').child(auth.uid).exists() && (!newData.exists() || root.child('rooms').child($room).child('state').val() === 'playing')", ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 4000000000000" }
         },
         "$other": { ".validate": false }
       }
