@@ -43,6 +43,9 @@ button{font:inherit;color:inherit;border:0;cursor:pointer}
 .btn{display:block;width:100%;min-height:48px;border-radius:12px;background:var(--brass);color:#2a1a0c;font-weight:800;font-size:17px;margin-top:10px}
 .btn.alt{background:#0004;color:var(--ink)}
 .btn[hidden]{display:none}
+.btn[disabled]{opacity:.45}
+#mpEx button{flex:1 0 16%}
+.lv{margin-bottom:6px}
 .row{display:flex;justify-content:space-between;align-items:center;gap:10px;margin:12px 0 4px;font-size:15px}
 input[type=range]{width:100%;accent-color:var(--brass);height:32px}
 .lv{display:flex;flex-wrap:wrap;gap:8px;margin-top:6px}
@@ -77,6 +80,26 @@ input.code{text-align:center;letter-spacing:.3em;font-weight:800;text-transform:
 .toast[hidden]{display:none}
 #winList{margin:6px 0 10px}
 #winMsg{min-height:0;margin:8px 0 0;color:var(--red);font-size:14px}
+#teamTag{font-weight:800;color:#fff;text-shadow:0 1px 2px #0009}
+.rc{position:fixed;left:50%;top:calc(max(10px,env(safe-area-inset-top)) + 56px);transform:translateX(-50%);z-index:4;background:#120b07ee;border:2px solid var(--brass);border-radius:12px;padding:3px 10px;display:flex;align-items:center;gap:8px;white-space:nowrap;max-width:96%;font-weight:800;font-size:13px;pointer-events:none}
+.rc[hidden]{display:none}
+.rc .mini{pointer-events:auto;min-height:26px;padding:0 10px}
+.mini{min-height:34px;padding:0 12px;border-radius:9px;background:var(--brass);color:#2a1a0c;font-weight:800;font-size:13px;white-space:nowrap}
+.mini.alt{background:#0006;color:var(--ink)}
+.mini[disabled]{opacity:.4}
+.mini[hidden]{display:none}
+.tsec{margin-top:10px}
+.tsec h3{margin:0 0 4px;font-size:15px;display:flex;align-items:center;gap:8px}
+.tsec h3 small{font-weight:500;color:var(--dim);font-size:12px}
+.dot{width:12px;height:12px;border-radius:50%;flex:none}
+.plist li .nm{flex:1;min-width:0;overflow-wrap:anywhere}
+.plist li .acts{display:flex;gap:6px;flex:none}
+.plist li.me{outline:2px solid var(--brass)}
+#winList li{border-left:5px solid transparent}
+#winList li.me{outline:2px solid var(--brass)}
+.invb{background:#0004;border-radius:10px;padding:8px 12px;display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:6px}
+.btns{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px}
+.btns .btn{margin-top:0;min-height:44px;font-size:15px}
 
 </style>
 </head>
@@ -84,6 +107,7 @@ input.code{text-align:center;letter-spacing:.3em;font-weight:800;text-transform:
 <div id="app">
   <div class="top">
     <h1 id="lvName">第 1 關</h1>
+    <span class="stat" id="teamTag" hidden></span>
     <span class="stat">⏱ <span id="time">0.0</span>s</span>
     <span class="stat">掉洞 <span id="falls">0</span></span>
     <button class="icon" id="setBtn" aria-label="設定">⚙</button>
@@ -129,8 +153,21 @@ input.code{text-align:center;letter-spacing:.3em;font-weight:800;text-transform:
       <button class="btn alt" id="mpShare">分享邀請連結</button>
       <p style="margin:14px 0 0">玩家 <span id="mpCount"></span></p>
       <ul class="plist" id="mpList"></ul>
+      <div id="mpTeamBox" hidden></div>
       <p class="note" id="mpLvInfo"></p>
       <div id="mpHostBox" hidden>
+        <p class="note">玩法</p>
+        <div class="lv" id="mpTn"></div>
+        <div id="mpExBox" hidden>
+          <p class="note">第一隊完成後，其他隊還有多久（秒）</p>
+          <div class="lv" id="mpEx"></div>
+        </div>
+        <div class="btns" id="mpTeamHost" hidden>
+          <button class="btn alt" id="mpRandCap">隨機選隊長</button>
+          <button class="btn alt" id="mpRandTeams">隨機分隊</button>
+          <button class="btn alt" id="mpResetTeams" style="grid-column:1/-1">重新分隊（清除隊伍與邀請）</button>
+        </div>
+        <p class="note">關卡</p>
         <div class="lv" id="mpLv"></div>
         <button class="btn" id="mpStart">開始遊戲</button>
       </div>
@@ -143,6 +180,7 @@ input.code{text-align:center;letter-spacing:.3em;font-weight:800;text-transform:
 
 <div class="cd" id="cdOv" hidden><span id="cdNum">3</span></div>
 <div class="pz" id="pzOv" hidden role="status"><span id="pzT"></span><small id="pzS"></small></div>
+<div class="rc" id="rcOv" hidden role="status"><span id="rcT"></span><button class="mini" id="rcEnd" hidden>結束比賽</button></div>
 <div class="toast" id="toast" hidden role="status"></div>
 
 <div class="ov" id="sndOv" hidden>
@@ -162,6 +200,7 @@ input.code{text-align:center;letter-spacing:.3em;font-weight:800;text-transform:
     <button class="btn" id="nextBtn">下一關</button>
     <button class="btn alt" id="againBtn">再玩一次</button>
     <button class="btn alt" id="lobbyBtn" hidden>回大廳</button>
+    <button class="btn alt" id="endRaceBtn" hidden>結束比賽（直接算名次）</button>
     <p id="winMsg" role="status"></p>
   </div>
 </div>
@@ -368,7 +407,7 @@ function sndChoose(on){
 let toastT=0;
 function toast(t){const e=$('toast');e.textContent=String(t||'');e.hidden=false;clearTimeout(toastT);toastT=setTimeout(()=>{e.hidden=true},2500)}
 
-const MP={meIdx:-1,own:0,pf:[],on:false,host:false,dir:'udlr',dirT:'全部方向',apply:null,oth:{x:0,y:0},cd:0,rem:null,seen:-1,synced:false,pubT:0,sent:{x:9,y:9},sentT:0,f:[0,0,0,0],pz:0,np:0,nt:0,wh:0,whSeen:null,kSeen:null,cdN:0,res:[],hooks:{}};
+const MP={team:'a',tn:1,cols:{},sims:{},gh:{},gp:{},myDone:false,final:false,over:false,meIdx:-1,own:0,pf:[],on:false,host:false,dir:'udlr',dirT:'全部方向',apply:null,oth:{x:0,y:0},cd:0,rem:null,seen:-1,synced:false,pubT:0,sent:{x:9,y:9},sentT:0,f:[0,0,0,0],pz:0,np:0,nt:0,wh:0,whSeen:null,kSeen:null,cdN:0,res:[],hooks:{}};
 
 function load(i){
   lvIdx=i;L=LEVELS[i];grid=L.map.map(r=>r.split(''));H=grid.length;W=grid[0].length;
@@ -379,7 +418,8 @@ function load(i){
   renderLvBtns();resize();
 }
 const cell=(x,y)=>(y<0||y>=H||x<0||x>=W)?'#':grid[y][x];
-const solid=c=>c==='#'||(c==='D'&&!hasKey);
+const solidK=(c,k)=>c==='#'||(c==='D'&&!k);
+const solid=c=>solidK(c,hasKey);
 
 // ===== 尺寸 =====
 function resize(){
@@ -461,21 +501,29 @@ function mpRows(rows,meIdx){
 }
 
 // ===== 物理 =====
-function collide(){
+function collideB(b,hk){
   let hit=0;
-  const x0=Math.floor(ball.x-R),x1=Math.floor(ball.x+R),y0=Math.floor(ball.y-R),y1=Math.floor(ball.y+R);
+  const x0=Math.floor(b.x-R),x1=Math.floor(b.x+R),y0=Math.floor(b.y-R),y1=Math.floor(b.y+R);
   for(let y=y0;y<=y1;y++)for(let x=x0;x<=x1;x++){
-    if(!solid(cell(x,y)))continue;
-    const px=Math.max(x,Math.min(ball.x,x+1)),py=Math.max(y,Math.min(ball.y,y+1));
-    let dx=ball.x-px,dy=ball.y-py,d=Math.hypot(dx,dy);
+    if(!solidK(cell(x,y),hk))continue;
+    const px=Math.max(x,Math.min(b.x,x+1)),py=Math.max(y,Math.min(b.y,y+1));
+    let dx=b.x-px,dy=b.y-py,d=Math.hypot(dx,dy);
     if(d>=R)continue;
     if(d===0){dx=0;dy=-1;d=1}
     const nx=dx/d,ny=dy/d,push=R-d;
-    ball.x+=nx*push;ball.y+=ny*push;
-    const vn=ball.vx*nx+ball.vy*ny;
-    if(vn<0){ball.vx-=(1+REST)*vn*nx;ball.vy-=(1+REST)*vn*ny;hit=Math.max(hit,-vn)}
+    b.x+=nx*push;b.y+=ny*push;
+    const vn=b.vx*nx+b.vy*ny;
+    if(vn<0){b.vx-=(1+REST)*vn*nx;b.vy-=(1+REST)*vn*ny;hit=Math.max(hit,-vn)}
   }
   return hit;
+}
+// 一小步物理：加速、摩擦、限速、移動、碰撞（自己的球與其他隊的球共用）
+function integ(b,inp,h,hk){
+  b.vx+=inp.x*ACC*h;b.vy+=inp.y*ACC*h;
+  const fr=cell(Math.floor(b.x),Math.floor(b.y))==='I'?FRIC_ICE:FRIC,f=Math.max(0,1-fr*h);b.vx*=f;b.vy*=f;
+  const sp=Math.hypot(b.vx,b.vy);if(sp>VMAX){b.vx*=VMAX/sp;b.vy*=VMAX/sp}
+  b.x+=b.vx*h;b.y+=b.vy*h;
+  return collideB(b,hk);
 }
 let lastBuzz=0;
 function step(dt){
@@ -505,11 +553,7 @@ function step(dt){
   const n=Math.ceil(dt/0.008);
   for(let i=0;i<n;i++){
     const h=dt/n;
-    ball.vx+=inp.x*ACC*h;ball.vy+=inp.y*ACC*h;
-    const fr=cell(Math.floor(ball.x),Math.floor(ball.y))==='I'?FRIC_ICE:FRIC,f=Math.max(0,1-fr*h);ball.vx*=f;ball.vy*=f;
-    const sp=Math.hypot(ball.vx,ball.vy);if(sp>VMAX){ball.vx*=VMAX/sp;ball.vy*=VMAX/sp}
-    ball.x+=ball.vx*h;ball.y+=ball.vy*h;
-    const hit=collide();
+    const hit=integ(ball,inp,h,hasKey);
     if(hit>2.5&&performance.now()-lastBuzz>120){lastBuzz=performance.now();if(cfg.vib&&navigator.vibrate)navigator.vibrate(Math.min(40,hit*5));sfx('wall',hit);MP.wh=(MP.wh+1)%99999999}
   }
   const cx=Math.floor(ball.x),cy=Math.floor(ball.y),c=cell(cx,cy),dc=Math.hypot(ball.x-cx-.5,ball.y-cy-.5);
@@ -526,7 +570,8 @@ function startWin(){
 }
 function win(){
   state='win';
-  if(MP.on){mpWinUi(elapsed,falls);if(MP.hooks.pub)MP.hooks.pub(mpSnap());if(MP.hooks.ended)MP.hooks.ended();return}
+  if(MP.on&&MP.tn>1){mpTeamUi(elapsed,falls);if(MP.hooks.pub)MP.hooks.pub(mpSnaps());if(MP.hooks.teamDone)MP.hooks.teamDone(MP.team,elapsed,falls);return}
+  if(MP.on){mpWinUi(elapsed,falls);if(MP.hooks.pub)MP.hooks.pub(mpSnaps());if(MP.hooks.ended)MP.hooks.ended();return}
   const best=bestTime(lvIdx,elapsed);
   $('winTitle').textContent=lvIdx===LEVELS.length-1?'全部破關！':'過關！';
   $('winText').textContent=`用時 ${elapsed.toFixed(1)} 秒，掉洞 ${falls} 次。這關最佳：${best.toFixed(1)} 秒。`;
@@ -587,6 +632,11 @@ function draw(){
       ctx.beginPath();ctx.arc(goal.x*T,goal.y*T,T*(0.4+t*1.4),0,Math.PI*2);ctx.stroke();
     }
   }
+  for(const g of ghostList()){
+    const gr=R*T*g.s*0.9;if(gr<0.5)continue;
+    ctx.globalAlpha=0.5;ctx.fillStyle=g.c;circle(g.x*T,g.y*T,gr);
+    ctx.globalAlpha=0.9;ctx.strokeStyle=g.c;ctx.lineWidth=2;ctx.beginPath();ctx.arc(g.x*T,g.y*T,gr,0,Math.PI*2);ctx.stroke();ctx.globalAlpha=1;
+  }
   const bx=ball.x*T,by=ball.y*T,br=R*T*ball.s;
   if(br>0.5){
     ctx.fillStyle='#00000040';circle(bx+br*0.3,by+br*0.45,br);
@@ -594,6 +644,7 @@ function draw(){
     const bg=ctx.createRadialGradient(hx,hy,br*0.1,bx,by,br);
     bg.addColorStop(0,'#ffffff');bg.addColorStop(0.35,'#c3c8ce');bg.addColorStop(1,'#4b5159');
     ctx.fillStyle=bg;circle(bx,by,br);
+    if(MP.on&&MP.tn>1&&MP.cols[MP.team]){ctx.strokeStyle=MP.cols[MP.team];ctx.lineWidth=3;ctx.beginPath();ctx.arc(bx,by,br*1.2,0,Math.PI*2);ctx.stroke()}
   }
 }
 function circle(x,y,r){ctx.beginPath();ctx.arc(x,y,r,0,Math.PI*2);ctx.fill()}
@@ -603,7 +654,9 @@ let last=performance.now();
 function loop(now){
   const dt=Math.min(0.05,(now-last)/1000);last=now;
   step(dt);
-  if(MP.on&&MP.host&&MP.hooks.pub&&state!=='win'){MP.pubT-=dt;if(MP.pubT<=0){MP.pubT=0.05;MP.hooks.pub(mpSnap())}}
+  if(MP.on&&MP.host)for(const id in MP.sims)simTick(MP.sims[id],dt);
+  if(MP.on&&!MP.host)ghostStep(dt);
+  if(MP.on&&MP.host&&MP.hooks.pub&&!MP.over&&(state!=='win'||MP.tn>1)){MP.pubT-=dt;if(MP.pubT<=0){MP.pubT=0.066;MP.hooks.pub(mpSnaps())}}
   mpCountdownUi();
   if(ringT>0&&ringT<1.5)ringT+=dt;
   if(shake>0){
@@ -630,6 +683,8 @@ $('noGyro').addEventListener('click',()=>askSound(()=>{$('startOv').hidden=true;
 $('nextBtn').addEventListener('click',()=>{if(MP.on){if(MP.hooks.next)MP.hooks.next();return}$('winOv').hidden=true;load((lvIdx+1)%LEVELS.length);state='play'});
 $('againBtn').addEventListener('click',()=>{if(MP.on){if(MP.hooks.again)MP.hooks.again();return}$('winOv').hidden=true;load(lvIdx);state='play'});
 $('lobbyBtn').addEventListener('click',()=>{if(MP.on&&MP.hooks.toLobby)MP.hooks.toLobby()});
+const endRace=()=>{if(MP.on&&MP.host&&MP.hooks.endRace)MP.hooks.endRace()};
+$('endRaceBtn').addEventListener('click',endRace);$('rcEnd').addEventListener('click',endRace);
 $('sndOn').addEventListener('click',()=>sndChoose(true));
 $('sndOff').addEventListener('click',()=>sndChoose(false));
 let prev='menu';
@@ -666,6 +721,84 @@ function mpSnap(){
   const r=v=>Math.round(v*1000)/1000;
   return {x:r(ball.x),y:r(ball.y),s:r(ball.s),r:r((ball.rot||0)%(Math.PI*2)),ph:mpPhase(),fl:falls,k:hasKey?1:0,t:r(elapsed),cd:r(MP.cd),f:MP.f.map(r),pz:Math.ceil(MP.pz),np:MP.np,nt:MP.nt,wh:MP.wh,...(rowMode?{pf:mpPfArr().map(r)}:{})};
 }
+function mpSnaps(){const o={};o[MP.team]=mpSnap();for(const id in MP.sims)o[id]=simSnap(MP.sims[id]);return o}
+// ----- 其他隊的球（只有主機算；每隊一份狀態）-----
+function newSim(id){return {id,ball:{x:start.x,y:start.y,vx:0,vy:0,s:1,rot:0},hasKey:false,falls:0,elapsed:0,st:'play',fallAnim:0,fallFrom:null,fallTo:null,winAnim:0,winFrom:null,wh:0,inp:{x:0,y:0},f:[0,0,0,0],pz:0,np:0,nt:0}}
+function simPhase(S){if(S.pz>0&&S.st==='play')return 5;if(MP.cd>0)return 0;if(S.st==='win')return 4;if(S.st==='winning')return 3;if(S.fallAnim>0)return 2;return 1}
+function simSnap(S){const r=v=>Math.round(v*1000)/1000,b=S.ball;return {x:r(b.x),y:r(b.y),s:r(b.s),r:r((b.rot||0)%(Math.PI*2)),ph:simPhase(S),fl:S.falls,k:S.hasKey?1:0,t:r(S.elapsed),cd:r(MP.cd),f:S.f.map(r),pz:Math.ceil(S.pz),np:S.np,nt:S.nt,wh:S.wh}}
+function simTick(S,dt){
+  const b=S.ball,inp=S.inp;
+  S.f=[Math.max(0,-inp.y),Math.max(0,inp.y),Math.max(0,-inp.x),Math.max(0,inp.x)];
+  if(S.pz>0&&S.st==='play')return;
+  if(MP.cd>0||MP.over)return;
+  if(S.st==='winning'){
+    S.winAnim-=dt;const t=1-Math.max(0,S.winAnim)/WIN_DUR,e=t*t*(3-2*t);
+    b.x=S.winFrom.x+(goal.x-S.winFrom.x)*e;b.y=S.winFrom.y+(goal.y-S.winFrom.y)*e;b.s=1-e;b.rot+=dt*14;
+    if(S.winAnim<=0){S.st='win';if(MP.hooks.teamDone)MP.hooks.teamDone(S.id,S.elapsed,S.falls)}
+    return;
+  }
+  if(S.st!=='play')return;
+  S.elapsed+=dt;
+  if(S.fallAnim>0){
+    S.fallAnim-=dt;const t=1-Math.max(0,S.fallAnim)/FALL_DUR,e=t*t*(3-2*t);
+    b.x=S.fallFrom.x+(S.fallTo.x-S.fallFrom.x)*e;b.y=S.fallFrom.y+(S.fallTo.y-S.fallFrom.y)*e;b.s=1-e;b.rot+=dt*16;
+    if(S.fallAnim<=0)S.ball={x:start.x,y:start.y,vx:0,vy:0,s:1,rot:0};
+    return;
+  }
+  const n=Math.ceil(dt/0.008);
+  for(let i=0;i<n;i++){const hit=integ(b,inp,dt/n,S.hasKey);if(hit>2.5)S.wh=(S.wh+1)%99999999}
+  const cx=Math.floor(b.x),cy=Math.floor(b.y),c=cell(cx,cy),dc=Math.hypot(b.x-cx-.5,b.y-cy-.5);
+  if(c==='O'&&dc<HOLE){S.fallAnim=FALL_DUR;S.fallFrom={x:b.x,y:b.y};S.fallTo={x:cx+.5,y:cy+.5};b.vx=b.vy=0;S.falls++}
+  if(c==='K'&&!S.hasKey&&dc<0.5)S.hasKey=true;
+  if(c==='G'&&dc<0.4){S.st='winning';S.winAnim=WIN_DUR;S.winFrom={x:b.x,y:b.y};b.vx=b.vy=0}
+}
+// ----- 對手的球（半透明顯示）-----
+function ghostList(){
+  const o=[];if(!MP.on||MP.tn<2)return o;
+  if(MP.host){for(const id in MP.sims){const b=MP.sims[id].ball;o.push({x:b.x,y:b.y,s:b.s,c:MP.cols[id]||'#fff'})}}
+  else for(const id in MP.gp){const g=MP.gp[id];o.push({x:g.x,y:g.y,s:g.s,c:MP.cols[id]||'#fff'})}
+  return o;
+}
+function ghostStep(dt){
+  const a=1-Math.exp(-dt*18);
+  for(const id in MP.gh){
+    const g=MP.gh[id],p=MP.gp[id]||(MP.gp[id]={x:g.x,y:g.y,s:g.s});
+    if(Math.hypot(g.x-p.x,g.y-p.y)>2){p.x=g.x;p.y=g.y}else{p.x+=(g.x-p.x)*a;p.y+=(g.y-p.y)*a}
+    p.s=g.s;
+  }
+}
+// ----- 多隊：完成後的畫面、比賽狀況 -----
+function fillList(rows){
+  const ul=$('winList');ul.textContent='';
+  (rows||[]).forEach(r=>{const li=document.createElement('li'),n=document.createElement('span'),d=document.createElement('em');n.className='nm';n.textContent=r.n;d.textContent=r.d;li.append(n,d);if(r.col)li.style.borderLeftColor=r.col;if(r.me)li.className='me';ul.appendChild(li)});
+  ul.hidden=!(rows&&rows.length);
+}
+function mpTeamUi(t,f){
+  state='win';MP.myDone=true;MP.final=false;
+  $('winTitle').textContent='你們隊完成了！';
+  $('winText').textContent=`用時 ${t.toFixed(1)} 秒　掉洞 ${f} 次　等其他隊…`;
+  ['againBtn','nextBtn','lobbyBtn'].forEach(i=>{$(i).hidden=true});
+  $('endRaceBtn').hidden=!MP.host;$('winMsg').textContent='';$('rcOv').hidden=true;
+  $('winOv').hidden=false;
+}
+// o：{banner, endBtn, title, text, rows}（lobby 算好的文字）
+function mpRace(o){
+  if(!MP.on||MP.final)return;
+  $('rcT').textContent=o.banner||'';$('rcEnd').hidden=!o.endBtn;
+  $('rcOv').hidden=!(o.banner&&!MP.myDone);
+  if(MP.myDone){if(o.title)$('winTitle').textContent=o.title;if(o.text)$('winText').textContent=o.text;fillList(o.rows)}
+}
+function mpFinal(o){
+  if(!MP.on)return;
+  MP.final=true;MP.over=true;state='win';
+  $('winTitle').textContent=o.title||'比賽結束';$('winText').textContent=o.text||'';fillList(o.rows);
+  $('rcOv').hidden=true;$('endRaceBtn').hidden=true;
+  const last=lvIdx===LEVELS.length-1;
+  $('againBtn').hidden=!MP.host;$('againBtn').textContent='重玩這關';
+  $('nextBtn').hidden=!MP.host;$('nextBtn').textContent=last?'回到第 1 關':'下一關';
+  $('lobbyBtn').hidden=!MP.host;$('winMsg').textContent=MP.host?'':'等主機選擇下一步…';
+  $('winOv').hidden=false;
+}
 function mpWinUi(t,f){
   state='win';
   $('winTitle').textContent='過關！';
@@ -694,7 +827,7 @@ function clientStep(dt){
   if(r.ph!==MP.seen){
     if(r.ph===2){doShake(FALL_DUR,7);buzz([70,40,160]);sfx('fall')}
     if(r.ph===3){ringT=0.001;sfx('win')}
-    if(r.ph===4){doShake(0.3,5);buzz([40,40,40,40,160]);mpWinUi(elapsed,falls)}
+    if(r.ph===4){doShake(0.3,5);buzz([40,40,40,40,160]);if(MP.tn>1)mpTeamUi(elapsed,falls);else mpWinUi(elapsed,falls)}
     MP.seen=r.ph;
   }
 }
@@ -709,15 +842,19 @@ function mpCountdownUi(){
   if(on){$('pzT').textContent=`有人斷線了，等待重新連線… ${Math.ceil(p.pz)} 秒`;$('pzS').textContent=`目前 ${p.np||0} / ${p.nt||0} 人，人數過半就繼續；時間到會直接繼續`}
 }
 function mpBegin(o){
-  Object.assign(MP,{on:true,host:!!o.host,dir:o.dir||'udlr',dirT:o.dirT||'全部方向',apply:o.apply||null,oth:{x:0,y:0},cd:3,rem:null,seen:-1,synced:false,pubT:0,sent:{x:9,y:9},sentT:0,f:[0,0,0,0],pz:0,np:0,nt:0,wh:0,whSeen:null,kSeen:null,cdN:0,res:o.res||[]});
+  const tl=o.teams||[];
+  Object.assign(MP,{team:o.team?o.team.id:'a',tn:tl.length>1?tl.length:1,cols:{},sims:{},gh:{},gp:{},myDone:false,final:false,over:false,on:true,host:!!o.host,dir:o.dir||'udlr',dirT:o.dirT||'全部方向',apply:o.apply||null,oth:{x:0,y:0},cd:3,rem:null,seen:-1,synced:false,pubT:0,sent:{x:9,y:9},sentT:0,f:[0,0,0,0],pz:0,np:0,nt:0,wh:0,whSeen:null,kSeen:null,cdN:0,res:o.res||[]});
+  tl.forEach(t=>{MP.cols[t.id]=t.col});
   load(o.level);
-  ['startOv','winOv','setOv'].forEach(i=>{$(i).hidden=true});$('pzOv').hidden=true;
+  if(MP.host&&MP.tn>1)tl.forEach(t=>{if(t.id!==MP.team)MP.sims[t.id]=newSim(t.id)});
+  const tg=$('teamTag');if(MP.tn>1&&o.team){tg.textContent=o.team.name;tg.style.background=o.team.col;tg.hidden=false}else tg.hidden=true;
+  ['startOv','winOv','setOv'].forEach(i=>{$(i).hidden=true});$('pzOv').hidden=true;$('rcOv').hidden=true;$('endRaceBtn').hidden=true;
   $('leaveBtn').hidden=false;state='play';
 }
 function mpNames(a){if(rowMode)return;[0,1,2,3].forEach(i=>{const e=$('fn'+i);if(e)e.textContent=a&&a[i]!=null?a[i]:'玩家 '+DIRS[i][0]})}
 function mpEnd(){
-  MP.on=false;MP.rem=null;MP.pz=0;MP.pf=[];MP.meIdx=-1;if(rowMode)buildFour();mpNames(null);
-  ['winOv','cdOv','pzOv'].forEach(i=>{$(i).hidden=true});
+  MP.on=false;MP.rem=null;MP.pz=0;MP.pf=[];MP.meIdx=-1;MP.tn=1;MP.sims={};MP.gh={};MP.gp={};MP.myDone=false;MP.final=false;MP.over=false;if(rowMode)buildFour();mpNames(null);
+  ['winOv','cdOv','pzOv','rcOv','endRaceBtn','teamTag'].forEach(i=>{$(i).hidden=true});
   $('againBtn').hidden=false;$('againBtn').textContent='再玩一次';$('nextBtn').hidden=false;$('lobbyBtn').hidden=true;$('winList').hidden=true;$('winMsg').textContent='';$('leaveBtn').hidden=true;
   state='menu';load(lvIdx);
 }
@@ -728,6 +865,10 @@ window.Game={enableGyro,showStart(){$('startOv').hidden=false},levels:LEVELS.map
   mpBegin,mpEnd,mpNames,mpActive:()=>MP.on,mpOthers(x,y){MP.oth={x,y}},mpRemote(s){MP.rem=s},
   mpSetDir(d,t){MP.dir=d;MP.dirT=t},
   mpRows,mpPf(a){MP.pf=a},
+  mpTeamIn(id,x,y){const S=MP.sims[id];if(S){S.inp.x=x;S.inp.y=y}},
+  mpTeamPause(id,sec,np,nt){const S=MP.sims[id];if(S){S.pz=Math.max(0,sec);S.np=np;S.nt=nt}},
+  mpTeamStates(){const o={};if(MP.on){o[MP.team]={x:ball.x,y:ball.y,k:hasKey};for(const id in MP.sims){const S=MP.sims[id];o[id]={x:S.ball.x,y:S.ball.y,k:S.hasKey}}}return o},
+  mpGhosts(o){MP.gh=o||{}},mpRace,mpFinal,levelMap:()=>L.map,
   mpPause(sec,np,nt){MP.pz=Math.max(0,sec);MP.np=np;MP.nt=nt},
   mpRes(list){MP.res=list||[]},
   askSound,sfx,toast,levelIndex:()=>lvIdx,

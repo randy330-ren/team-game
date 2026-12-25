@@ -90,6 +90,8 @@ export function ownerNames(roster, base, eff, me) {
 export const PAUSE_SEC = 60;   // 人數不足時最多等幾秒
 export const STALE_MS = 6000;  // 心跳多久沒變就當作離線
 export const HB_MS = 2000;     // 心跳間隔
+// 人多時放寬心跳，降低寫入量與誤判（9 人以上）
+export function hbParams(n) { return n > 8 ? { hbMs: 3000, staleMs: 8000 } : { hbMs: HB_MS, staleMs: STALE_MS }; }
 const OPP = { u: 'd', d: 'u', l: 'r', r: 'l', A: 'B', B: 'A', C: 'D', D: 'C' };
 
 // 還在的人接手沒人負責的方向。order＝開局的玩家順序、base＝開局分配、present＝{uid:true}

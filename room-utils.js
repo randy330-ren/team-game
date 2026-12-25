@@ -31,3 +31,25 @@ export function sortPlayers(players) {
     .map(([uid, p]) => ({ uid, name: String((p && p.name) || ''), joinedAt: Number((p && p.joinedAt) || 0) }))
     .sort((a, b) => a.joinedAt - b.joinedAt || (a.uid < b.uid ? -1 : a.uid > b.uid ? 1 : 0));
 }
+
+// 把「每個欄位各自的監聽」組回一份房間資料。所有欄位都收到第一筆後才開始發出；
+// 同一個時間點內的多個變動只發一次（多欄位一起更新時，不會看到一半的資料）。
+// 沒有 host 欄位＝房間不存在（或被主機關掉），發出 null。
+export function makeAssembler(keys, emit, defer = (f) => queueMicrotask(f)) {
+  const parts = {}, loaded = new Set();
+  let pending = false, dead = false;
+  const flush = () => {
+    pending = false;
+    if (dead || loaded.size < keys.length) return;
+    emit(parts.host == null ? null : { ...parts });
+  };
+  return {
+    set(key, val) {
+      if (dead) return;
+      if (val == null) delete parts[key]; else parts[key] = val;
+      loaded.add(key);
+      if (!pending) { pending = true; defer(flush); }
+    },
+    stop() { dead = true; }
+  };
+}
