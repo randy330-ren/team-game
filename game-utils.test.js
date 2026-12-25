@@ -215,3 +215,9 @@ test('sumOthers：斜向玩家加進合力', () => {
   const assign = { a: 'up', b: 'down', c: 'upright' };
   assert.deepEqual(sumOthers('a', players, { c: { x: 1, y: -1 } }, assign), { x: 1, y: -1 });
 });
+
+test('hbParams：超過 8 人放寬心跳', async () => {
+  const { hbParams, HB_MS, STALE_MS } = await import('./game-utils.js');
+  assert.deepEqual(hbParams(8), { hbMs: HB_MS, staleMs: STALE_MS });
+  assert.deepEqual(hbParams(9), { hbMs: 3000, staleMs: 8000 });
+});

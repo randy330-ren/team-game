@@ -3,7 +3,7 @@ import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.14.1/fireba
 import { getAuth, signInAnonymously, onAuthStateChanged } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js';
 import { getDatabase, ref, get, set, update, remove, onValue, onDisconnect, serverTimestamp } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-database.js';
 import { firebaseConfig } from './firebase-config.js';
-import { makeCode, normCode, cleanName, CODE_RE, MAX_PLAYERS } from './room-utils.js';
+import { makeCode, normCode, cleanName, CODE_RE, MAX_PLAYERS, makeAssembler } from './room-utils.js';
 import { HB_MS } from './game-utils.js';
 
 let app, auth, db, uid = null;
@@ -96,28 +96,47 @@ export async function joinRoom(rawCode, rawName) {
   return code;
 }
 
-// cb(room | null)；房間被刪除（主機離開）時收到 null
+// 房間資料拆成多個欄位各自監聽：只有主機才需要聽每個人的輸入（in）與心跳（hb），
+// 其他人不聽，省下大量下載量。cb(room | null)；房間被刪除（主機離開）時收到 null
+const ROOM_KEYS = ['host', 'state', 'level', 'rd', 'tn', 'ex', 'players', 'assign', 'eff', 'teams', 'capt', 'inv', 'balls', 'race', 'res'];
 export function watchRoom(cb) {
   if (!cur) return () => {};
   if (cur.unsub) cur.unsub();
-  cur.unsub = onValue(roomRef(cur.code), (s) => cb(s.exists() ? s.val() : null), () => cb(null));
-  return () => { if (cur && cur.unsub) { cur.unsub(); cur.unsub = null; } };
+  const c = cur, keys = c.isHost ? [...ROOM_KEYS, 'in', 'hb'] : ROOM_KEYS;
+  const asm = makeAssembler(keys, cb);
+  const offs = keys.map((k) => onValue(ref(db, `rooms/${c.code}/${k}`), (s) => asm.set(k, s.val()), () => { asm.stop(); cb(null); }));
+  c.unsub = () => { asm.stop(); offs.forEach((f) => f()); };
+  return () => { if (c.unsub) { c.unsub(); c.unsub = null; } };
 }
 
-// 主機：一次改多個欄位（狀態、關卡、分配…）
+// 主機：一次改多個欄位（狀態、關卡、分配…；欄位名可以用路徑，例如 'teams/某人'）
 export function setRoom(obj) { return cur ? update(roomRef(cur.code), obj) : Promise.resolve(); }
 // 玩家：送出自己的輸入（-1～1）
 export function sendInput(x, y) { return cur ? set(ref(db, `rooms/${cur.code}/in/${uid}`), { x, y }) : Promise.resolve(); }
-// 主機：廣播球的狀態
-export function setBall(snap) { return cur ? set(ref(db, `rooms/${cur.code}/ball`), snap) : Promise.resolve(); }
+// 主機：把所有隊的球一次廣播（{a: 球, b: 球…}，合成同一個寫入）
+export function setBalls(obj) { return cur ? update(ref(db, `rooms/${cur.code}/balls`), obj) : Promise.resolve(); }
+// 主機：比賽狀況（補時倒數、各隊進度、已完成的隊）
+export function setRace(obj) { return cur ? set(ref(db, `rooms/${cur.code}/race`), obj) : Promise.resolve(); }
+
+// 隊長：邀請某人加入自己的隊／取消邀請（資料放在 inv/被邀請的人/隊伍代號，值是隊長自己的 uid）
+export function invite(target, team) { return cur ? set(ref(db, `rooms/${cur.code}/inv/${target}/${team}`), uid) : Promise.resolve(); }
+export function cancelInvite(target, team) { return cur ? remove(ref(db, `rooms/${cur.code}/inv/${target}/${team}`)) : Promise.resolve(); }
+// 被邀請的人：加入某隊（同一次寫入把自己收到的邀請都清掉）
+export function acceptInvite(team, invTeams) {
+  if (!cur) return Promise.resolve();
+  const o = { [`teams/${uid}`]: team };
+  for (const t of invTeams || []) o[`inv/${uid}/${t}`] = null;
+  return update(roomRef(cur.code), o);
+}
+export function leaveTeam() { return cur ? remove(ref(db, `rooms/${cur.code}/teams/${uid}`)) : Promise.resolve(); }
 
 // 心跳：遊戲中每 2 秒寫一次自己的時間，主機看「值有沒有在變」判斷誰斷線（不需要時鐘一致）
-export function startHeartbeat() {
+export function startHeartbeat(ms = HB_MS) {
   if (!cur || cur.isHost || cur.hb) return;
   const code = cur.code;
   const beat = () => { if (cur && cur.code === code) set(ref(db, `rooms/${code}/hb/${uid}`), Date.now()).catch(() => {}); };
   beat();
-  cur.hb = setInterval(beat, HB_MS);
+  cur.hb = setInterval(beat, ms);
 }
 export function stopHeartbeat() {
   if (cur && cur.hb) { clearInterval(cur.hb); cur.hb = null; }
@@ -131,7 +150,11 @@ export async function leaveRoom() {
   if (c.unsub) c.unsub();
   if (c.unConn) c.unConn();
   try {
-    if (!c.isHost) { await remove(ref(db, `rooms/${c.code}/in/${uid}`)).catch(() => {}); await remove(ref(db, `rooms/${c.code}/hb/${uid}`)).catch(() => {}); }
+    if (!c.isHost) {
+      await remove(ref(db, `rooms/${c.code}/in/${uid}`)).catch(() => {});
+      await remove(ref(db, `rooms/${c.code}/hb/${uid}`)).catch(() => {});
+      await remove(ref(db, `rooms/${c.code}/teams/${uid}`)).catch(() => {}); // 大廳才能移除；遊戲中被規則擋下沒關係
+    }
     if (c.isHost) { await onDisconnect(roomRef(c.code)).cancel(); await remove(roomRef(c.code)); }
     else { await onDisconnect(meRef(c.code)).cancel(); await remove(meRef(c.code)); }
   } catch (e) { /* 離線時由 onDisconnect 處理 */ }
